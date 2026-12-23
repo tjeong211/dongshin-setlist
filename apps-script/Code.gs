@@ -13,7 +13,7 @@ const TABS = {
 const GUIDE = [
   "1. 아래 폴더 안에 구글 문서를 만들고 제목을 예배 날짜로 적습니다. (예: 122726) 지난주 문서를 복사해서 고치면 편합니다.",
   "2. 곡마다 '제목(키)' 또는 '제목(키, BPM)'을 쓰고 바로 아래에 송폼을 적습니다. 곡 사이는 한 줄 띄웁니다. 사도신경 같은 순서는 한 줄로 적습니다.",
-  "3. 문서에 '인도자: 이름'을 적고, 멤버는 '122726Member' 아래에 '드럼: 이름'처럼 적습니다. 누구나 볼 수 있으니 별명을 씁니다.",
+  "3. 문서에 '인도자: 이름'을 적고, 멤버는 '122726Member' 아래에 '드럼: 이름'처럼 적습니다. 이름은 성까지 적습니다. (예: 홍길동)",
   "4. 문서 아래 'Reference'에 '1. 곡 제목'과 그 아랫줄에 유튜브 링크를 적습니다.",
   "5. 악보 PDF도 이름에 날짜를 넣어(예: 122726.pdf) 같은 폴더에 올립니다. 10분쯤 안에 페이지에 나옵니다.",
 ];
@@ -21,7 +21,7 @@ const GUIDE = [
 const FIRST_WEEK = null;
 
 function onOpen() {
-  SpreadsheetApp.getUi().createMenu("찬양팀").addItem("문서와 악보 지금 가져오기", "syncNow").addItem("실명을 별명으로 바꾸기", "editNicknames").addToUi();
+  SpreadsheetApp.getUi().createMenu("찬양팀").addItem("문서와 악보 지금 가져오기", "syncNow").addToUi();
 }
 
 function setup() {
@@ -102,36 +102,16 @@ function sync() {
   importDocs();
 }
 
-/* ---------- 별명 ---------- */
+/* ---------- 이름 ---------- */
 
-// 실명과 별명의 짝. 시트나 코드에 적으면 공개되므로 스크립트 속성에만 저장합니다.
-const nicknames = () => JSON.parse(PropertiesService.getScriptProperties().getProperty("nicknames") || "[]");
-
-function editNicknames() {
-  const ui = SpreadsheetApp.getUi(), now = nicknames().map((x) => x.join("=")).join(", ");
-  const answer = ui.prompt("실명을 별명으로 바꾸기", `문서의 이름을 페이지에 별명으로 보여 줍니다. '실명=별명'을 쉼표로 이어서 전체를 적어 주세요.\n\n지금 목록: ${now || "없음"}`, ui.ButtonSet.OK_CANCEL);
-  if (answer.getSelectedButton() !== ui.Button.OK || !answer.getResponseText().trim()) return;
-  saveNicknames(answer.getResponseText());
-  syncNow();
-}
-
-function saveNicknames(text) {
-  const list = text.split(/[,\n]/).map((x) => x.split("=").map(norm)).filter((x) => x.length === 2 && x[0] && x[1]);
-  if (!list.length) throw new Error("'실명=별명' 모양으로 적어 주세요.");
-  const props = PropertiesService.getScriptProperties();
-  props.setProperty("nicknames", JSON.stringify(list));
-  for (const k of props.getKeys()) if (/^doc\d{6}$/.test(k)) props.deleteProperty(k); // 모든 문서를 새 별명으로 다시 가져옵니다
-}
-
-// 곡 제목은 그대로 두고 송폼, 메모, 인도자, 멤버의 이름만 바꿉니다
-function hideNames(plan) {
-  const list = nicknames().sort((a, b) => b[0].length - a[0].length);
-  if (!list.length) return plan;
-  const map = new Map(list), all = new RegExp(list.map((x) => x[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g");
-  const swap = (v) => v && v.replace(all, (x) => map.get(x));
-  plan.leader = swap(plan.leader);
-  plan.members = plan.members.map(([part, names]) => [part, swap(names)]);
-  for (const x of plan.items) { x.memo = swap(x.memo); x.part = swap(x.part); if (x.form) x.form = x.form.map(swap); }
+// 송폼에 이름만 적어도("길동") 멤버 칸에 있는 성까지 붙은 이름("홍길동")으로 바꿉니다.
+// 이름이 같은 사람이 둘이면 누구인지 알 수 없으므로 그대로 둡니다.
+function fullNames(plan) {
+  const week = readTab("주간 정보"), found = {};
+  const cells = [...plan.members.map((m) => m[1]), ...week.rows.flatMap((r) => r.filter((v, c) => !["날짜", "악보 PDF"].includes(week.head[c])))];
+  for (const full of cells.join(",").split(/[,/&]/).map(norm).filter((x) => /^[가-힣]{3}$/.test(x))) (found[full.slice(1)] = found[full.slice(1)] || new Set()).add(full);
+  const swap = (v) => v && v.replace(/(^|[^가-힣])([가-힣]{2})(?![가-힣])/g, (all, before, name) => (Object.hasOwn(found, name) && found[name].size === 1 ? before + [...found[name]][0] : all));
+  for (const x of plan.items) { x.memo = swap(x.memo); if (x.form) x.form = x.form.map(swap); }
   return plan;
 }
 
@@ -203,7 +183,7 @@ function importDocs() {
     try {
       const plan = parseSetlist(DocumentApp.openById(docs[k].getId()).getBody().getText());
       if (!plan.items.some((x) => x.title)) throw new Error("'제목(키)' 모양의 곡을 찾지 못했습니다.");
-      savePlan(k, hideNames(plan));
+      savePlan(k, fullNames(plan));
       props.setProperty("doc" + k, stamp);
       done++;
     } catch (e) { problems.push(`${k} 문서: ${e.message}`); }
