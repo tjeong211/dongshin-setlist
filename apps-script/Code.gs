@@ -21,7 +21,7 @@ const GUIDE = [
 const FIRST_WEEK = null;
 
 function onOpen() {
-  SpreadsheetApp.getUi().createMenu("찬양팀").addItem("문서와 악보 지금 가져오기", "syncNow").addToUi();
+  SpreadsheetApp.getUi().createMenu("찬양팀").addItem("문서와 악보 지금 가져오기", "syncNow").addItem("실명을 별명으로 바꾸기", "editNicknames").addToUi();
 }
 
 function setup() {
@@ -102,6 +102,39 @@ function sync() {
   importDocs();
 }
 
+/* ---------- 별명 ---------- */
+
+// 실명과 별명의 짝. 시트나 코드에 적으면 공개되므로 스크립트 속성에만 저장합니다.
+const nicknames = () => JSON.parse(PropertiesService.getScriptProperties().getProperty("nicknames") || "[]");
+
+function editNicknames() {
+  const ui = SpreadsheetApp.getUi(), now = nicknames().map((x) => x.join("=")).join(", ");
+  const answer = ui.prompt("실명을 별명으로 바꾸기", `문서의 이름을 페이지에 별명으로 보여 줍니다. '실명=별명'을 쉼표로 이어서 전체를 적어 주세요.\n\n지금 목록: ${now || "없음"}`, ui.ButtonSet.OK_CANCEL);
+  if (answer.getSelectedButton() !== ui.Button.OK || !answer.getResponseText().trim()) return;
+  saveNicknames(answer.getResponseText());
+  syncNow();
+}
+
+function saveNicknames(text) {
+  const list = text.split(/[,\n]/).map((x) => x.split("=").map(norm)).filter((x) => x.length === 2 && x[0] && x[1]);
+  if (!list.length) throw new Error("'실명=별명' 모양으로 적어 주세요.");
+  const props = PropertiesService.getScriptProperties();
+  props.setProperty("nicknames", JSON.stringify(list));
+  for (const k of props.getKeys()) if (/^doc\d{6}$/.test(k)) props.deleteProperty(k); // 모든 문서를 새 별명으로 다시 가져옵니다
+}
+
+// 곡 제목은 그대로 두고 송폼, 메모, 인도자, 멤버의 이름만 바꿉니다
+function hideNames(plan) {
+  const list = nicknames().sort((a, b) => b[0].length - a[0].length);
+  if (!list.length) return plan;
+  const map = new Map(list), all = new RegExp(list.map((x) => x[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g");
+  const swap = (v) => v && v.replace(all, (x) => map.get(x));
+  plan.leader = swap(plan.leader);
+  plan.members = plan.members.map(([part, names]) => [part, swap(names)]);
+  for (const x of plan.items) { x.memo = swap(x.memo); x.part = swap(x.part); if (x.form) x.form = x.form.map(swap); }
+  return plan;
+}
+
 /* ---------- 폴더 읽기 ---------- */
 
 const norm = (v) => String(v == null ? "" : v).normalize("NFC").replace(/\s+/g, " ").trim();
@@ -158,17 +191,19 @@ function linkScores() {
 
 /* ---------- 구글 문서 ---------- */
 
-// 새로 생기거나 고친 문서만 가져옵니다. 그래서 문서를 다시 고치기 전까지는 시트에서 고친 내용이 남습니다.
+// 새로 생기거나 고친 문서, 또는 시트에서 줄을 지운 날짜만 가져옵니다.
+// 그래서 문서를 다시 고치기 전까지는 시트에서 고친 내용이 남습니다.
 function importDocs() {
   const props = PropertiesService.getScriptProperties(), docs = newestByDate("application/vnd.google-apps.document"), problems = [];
+  const inSheet = new Set(readTab("셋리스트").rows.map((r) => dateKey(r[0])));
   let done = 0;
   for (const k of Object.keys(docs).filter(isDate).sort((a, b) => isoDate(a).localeCompare(isoDate(b)))) {
     const stamp = docs[k].getId() + " " + docs[k].getLastUpdated().getTime();
-    if (props.getProperty("doc" + k) === stamp) continue;
+    if (inSheet.has(k) && props.getProperty("doc" + k) === stamp) continue;
     try {
       const plan = parseSetlist(DocumentApp.openById(docs[k].getId()).getBody().getText());
       if (!plan.items.some((x) => x.title)) throw new Error("'제목(키)' 모양의 곡을 찾지 못했습니다.");
-      savePlan(k, plan);
+      savePlan(k, hideNames(plan));
       props.setProperty("doc" + k, stamp);
       done++;
     } catch (e) { problems.push(`${k} 문서: ${e.message}`); }
@@ -212,7 +247,12 @@ function parseSetlist(text) {
     if (!t && !after && block.length === 1) { plan.items.push({ part: bare }); song = null; continue; }
     song = { title: t ? t[1] : bare, key: t ? t[2] : "", bpm: (t && t[3]) || "", form: [], memo: after ? after[1] : "", url: "" };
     plan.items.push(song);
-    addForm(song, block.slice(1));
+    for (const l of block.slice(1)) {
+      const more = !PART.test(l) && l.match(TITLE); // 빈 줄 없이 바로 이어진 다음 곡
+      if (!more) { addForm(song, [l]); continue; }
+      song = { title: more[1], key: more[2], bpm: more[3] || "", form: [], memo: after ? after[1] : "", url: "" };
+      plan.items.push(song);
+    }
   }
 
   // 유튜브: "1. 곡 제목(...)" 다음에 나오는 링크. 제목으로 찾고, 없으면 번호로 찾습니다
