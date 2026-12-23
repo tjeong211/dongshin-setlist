@@ -7,3 +7,4 @@
 - 새 시트를 만드는 스크립트는 `apps-script/Code.gs`입니다.
 - 악보 파일과 가사는 이 저장소에 올리지 않습니다. 저장소와 시트는 누구나 볼 수 있으니 연락처도 적지 않습니다.
 - 교회 계정으로 넘기는 방법은 [HANDOVER.md](HANDOVER.md)에 있습니다.
+- 아이콘은 [Material Design Icons](https://pictogrammers.com/library/mdi/)의 playlist-music입니다. (Apache 2.0)
