@@ -1,0 +1,23 @@
+// 이 파일만 고치면 됩니다. 따옴표(" ")와 쉼표(,)는 지우지 마세요.
+window.CONFIG = {
+  // 구글 시트 주소에서 /d/ 와 /edit 사이의 글자. 비워 두면 샘플 데이터가 보입니다.
+  sheetId: "1PPZejeaBfHlcA6NXlninpUKT8BO3_8ciIMM8JmMeSZI",
+
+  // 화면 위에 보이는 팀 이름
+  teamName: "동신 찬양팀",
+
+  // 예배 요일과 시간. 예배가 더 있으면 한 줄을 복사해 추가하세요.
+  services: [
+    { day: "일", time: "오후 2:00" },
+  ],
+
+  // 송폼에 쓰는 약어 설명. "이번 주" 화면 아래쪽에 보입니다.
+  abbreviations: {
+    AG: "Acoustic Guitar", AI: "All Instrument", AVC: "All Vocal", BG: "Bass Guitar", D: "Drum",
+    EG: "Electric Guitar", P: "Piano", SC: "Second Piano", VC: "Vocal",
+  },
+
+  // "drive": 악보 보기를 누르면 새 탭에서 Drive로 엽니다.
+  // "embed": 페이지 안에서 전체 화면으로 엽니다.
+  sheetMusicMode: "drive",
+};

@@ -1,0 +1,155 @@
+// 화면을 그립니다. 데이터를 읽고 정리하는 코드는 data.js에 있습니다.
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const NONE = "미정", sample = !CONFIG.sheetId?.trim(), embed = CONFIG.sheetMusicMode === "embed";
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+  const P = {
+    doc: '<path d="M14 3H6v18h12V7zM14 3v4h4M9 12h6M9 16h6"/>', down: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>', play: '<path d="M7 4.5v15l12-7.5z"/>',
+    find: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>', open: '<path d="m5 9 7 7 7-7"/>', l: '<path d="m15 5-7 7 7 7"/>', r: '<path d="m9 5 7 7-7 7"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
+    moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/>', sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M5 19l1.4-1.4M17.6 6.4 19 5"/>',
+  };
+  const ic = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
+  const long = (k) => (k.length > 2 ? " long" : "");
+  const keyBox = (k, c = "") => `<span class="key${long(k || NONE)} ${c}">${esc(k || NONE)}</span>`;
+  const korean = (d) => `${+d.slice(5, 7)}월 ${+d.slice(8)}일`;
+  const color = (i) => "c" + ((i % 5) + 1);
+
+  let data, v, day, error = "", cur = 0, month = "", showOld = false, query = "", formOpen = matchMedia("(min-width:700px)").matches, lastLoad = 0;
+
+  /* 밝은 모드와 어두운 모드: 기기 설정을 따르고, 버튼으로 바꾸면 기억합니다 */
+  const dark = matchMedia("(prefers-color-scheme:dark)");
+  function theme(set) {
+    if (set) store.set("theme", set);
+    const t = set || store.get("theme") || (dark.matches ? "dark" : "light");
+    document.documentElement.dataset.theme = t;
+    $("#theme").innerHTML = ic(t === "dark" ? "sun" : "moon");
+    $("#theme").setAttribute("aria-label", t === "dark" ? "밝은 모드로 바꾸기" : "어두운 모드로 바꾸기");
+  }
+  dark.addEventListener("change", () => theme());
+  $("#theme").onclick = () => theme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+
+  /* 곡 하나에 붙는 부분들 */
+  const chorus = (f) => (/^(후렴|chorus|ch|c)\s*\d*$/i.test(f.name) ? ' class="h"' : "");
+  const form = (s) => (s.form.some((f) => f.note || f.times) ? `<ol class="ar" aria-label="송폼">${s.form.map((f) => `<li${chorus(f)}><b>${esc(f.name)}</b><span>${f.times ? `<i>${esc(f.times)}</i> ` : ""}${esc(f.note.replace(/x (?=\d)/g, "x\u00a0"))}</span></li>`).join("")}</ol>`
+    : s.form.length ? `<ol class="fm" aria-label="송폼">${s.form.map((f) => `<li${chorus(f)}>${esc(f.text)}</li>`).join("")}</ol>` : `<p class="fm"><span>송폼 ${NONE}</span></p>`);
+  const ext = (href, label, icon, cls = "") => `<a class="${cls}" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${ic(icon)}${label}</a>`;
+  const tube = (s) => (s.youtube ? ext(s.youtube, "유튜브", "play") : `<span class="none">유튜브 ${NONE}</span>`);
+  function pdfButtons(w) {
+    if (!w.pdf) return `<div class="bt pdf"><span class="none">${w.pdfProblem ? "악보 링크 확인 필요" : "악보 없음"}</span></div>`;
+    return `<div class="bt pdf">${embed ? `<button class="p" data-view>${ic("doc")}악보 보기</button>` : ext(w.pdf.view, "악보 보기", "doc", "p")}${ext(w.pdf.download, "다운로드", "down")}</div>`;
+  }
+
+  /* 카톡에 붙여넣을 글: 팀에서 쓰던 모양 그대로 */
+  // 화면에 펼친 예배: 이번 주, 또는 지난 셋리스트에서 고른 날(#past/2026-12-20)
+  const picked = () => v?.past.find((s) => location.hash === "#past/" + s.date);
+  const shown = () => picked() || v.week;
+  const songs = () => shown().items.filter((x) => x.title);
+  const mmddyy = () => shown().date.slice(5, 7) + shown().date.slice(8) + shown().date.slice(2, 4);
+  const memberTitle = () => `🎸${mmddyy()}Member🎸`;
+  const memberText = () => [memberTitle(), ...shown().members.map(([p, n]) => `${p}: ${n}`)].join("\n");
+  function setText() {
+    const line = "——————————————————", ab = Object.entries(CONFIG.abbreviations || {}), name = (x) => `${x.title}(${x.key || NONE})`;
+    const body = shown().items.map((x) => x.part || [name(x), ...x.form.map((f) => f.text), ...(x.memo ? [`* ${x.memo}`] : [])].join("\n")).join("\n\n");
+    const ref = songs().map((x, i) => `${i + 1}. ${name(x)}${x.youtube ? "\n" + x.youtube : ""}`).join("\n");
+    return [mmddyy(), "", body, line, ...(ab.length ? [...ab.map(([a, b]) => `${a}: ${b}`), line] : []), "Reference", ref, ...(shown().pdf ? ["", "악보 PDF", shown().pdf.view] : [])].join("\n");
+  }
+
+  /* 화면 1: 이번 주 */
+  function week() {
+    if (!shown()) return `<div class="msg">${korean(DATA.nextService(day))} 셋리스트가 아직 없습니다<small>인도자가 시트에 입력하면 여기에 바로 보입니다.</small></div>`;
+    const items = songs();
+    let n = 0;
+    cur = Math.min(cur, items.length - 1);
+    const s = items[cur];
+    const rows = shown().items.map((x) => { if (x.part) return `<li class="part">${esc(x.part)}</li>`; const i = n++; return `<li><button class="o" data-go="${i}" ${i === cur ? 'aria-current="true"' : ""}>${keyBox(x.key, color(i))}<span><b>${i + 1}. ${esc(x.title)}</b>${x.memo ? `<small>${esc(x.memo)}</small>` : ""}</span><span class="n">${esc(x.bpm || NONE)}<small>BPM</small></span></button></li>`; }).join("");
+    const mem = shown().members, ab = Object.entries(CONFIG.abbreviations || {});
+    return `<div class="wk">${pdfButtons(shown())}<section class="now" aria-label="고른 곡"><div class="cov ${color(cur)}"><h2>${esc(s.title)}</h2><div class="hero"><div class="k${long(s.key || NONE)}">${esc(s.key || NONE)}</div><div class="b">${esc(s.bpm || NONE)}<small>BPM, 박자 ${esc(s.meter || NONE)}</small></div></div></div>${s.memo ? `<p class="memo">${esc(s.memo)}</p>` : ""}<div class="bt"><button data-form aria-expanded="${formOpen}">${ic("open")}송폼 ${formOpen ? "접기" : "보기"}</button>${tube(s)}</div>${formOpen ? form(s) : ""}</section>
+      <div class="col"><section class="side"><div class="sh"><h2>예배 순서</h2><button data-copy="set">카톡용 복사</button></div><ol>${rows}</ol></section>${mem?.length ? `<section class="side"><div class="sh"><h2>${esc(memberTitle())}</h2><button data-copy="mem">복사</button></div><dl>${mem.map(([p, names]) => `<div><dt>${esc(p)}</dt><dd>${names.split(/\s*,\s*/).map((n, i, all) => `<span>${esc(n)}${i < all.length - 1 ? "," : ""}</span>`).join(" ")}</dd></div>`).join("")}</dl></section>` : ""}${ab.length ? `<details class="side ab"><summary>송폼 약어 보기${ic("open")}</summary><dl>${ab.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join("")}</dl></details>` : ""}</div></div>`;
+  }
+
+  /* 화면 2: 곡 라이브러리 */
+  const plain = (s) => s.toLowerCase().replace(/\s/g, "");
+  function songList() {
+    const hit = v.songs.filter((s) => plain(s.title + "\n" + s.artist).includes(plain(query)));
+    if (!hit.length) return `<div class="msg">${query ? `'${esc(query)}'에 맞는 곡이 없습니다<small>곡명이나 아티스트 일부만 입력해 보세요.</small>` : "아직 등록된 곡이 없습니다"}</div>`;
+    return `<p class="cnt">${hit.length}곡</p><div class="lib">${hit.map((s) => `<details data-title="${esc(s.title)}"><summary>${keyBox(s.key)}<span><b>${esc(s.title)}</b><small>${esc(s.artist || "아티스트 " + NONE)}</small><small>${s.last ? `마지막 ${s.last.slice(0, 4) === day.slice(0, 4) ? "" : s.last.slice(0, 4) + "년 "}${korean(s.last)}` : "부른 기록 없음"}</small></span><span class="n">${esc(s.bpm || NONE)}<small>BPM</small></span>${ic("open")}</summary><div class="more"><small>박자 ${esc(s.meter || NONE)}</small>${form(s)}<div class="bt">${tube(s)}</div></div></details>`).join("")}</div>`;
+  }
+  const library = () => `<label class="find">${ic("find")}<input id="q" type="search" placeholder="곡명, 아티스트 검색" aria-label="곡 검색" autocomplete="off" value="${esc(query)}"></label><div id="hits">${songList()}</div>`;
+
+  /* 화면 3: 지난 셋리스트 */
+  function past() {
+    if (!v.past.length) return '<div class="msg">지난 셋리스트가 아직 없습니다<small>예배 다음 날부터 여기에 쌓입니다.</small></div>';
+    // 기록이 있는 최근 세 달만 먼저 보이고, 그 전은 + 버튼을 누르면 나옵니다
+    const months = [...new Set(v.past.map((s) => s.date.slice(0, 7)))], recent = months.slice(0, 3), older = months.slice(3);
+    if (!older.length) showOld = false;
+    const open = showOld ? months : recent;
+    if (!open.includes(month)) month = "";
+    const label = (m) => `${m.slice(0, 4) === day.slice(0, 4) ? "" : m.slice(0, 4) + "년 "}${+m.slice(5)}월`;
+    const more = older.length ? `<button data-old aria-expanded="${showOld}">${showOld ? "− 이전 달 접기" : "+ 이전 달"}</button>` : "";
+    return `<div class="chips" role="group" aria-label="달 고르기">${["", ...open].map((m) => `<button data-month="${m}" aria-pressed="${m === month}">${m ? label(m) : "모든 셋리스트"}</button>`).join("")}${more}</div>${(month ? [month] : open).map((m) => `<section class="pg"><h2>${m.slice(0, 4)}년 ${+m.slice(5)}월</h2><ul>${v.past.filter((s) => s.date.startsWith(m)).map((s) => `<li class="set"><h3>${korean(s.date)} (${DATA.weekday(s.date)})<span>인도 ${esc(s.leader || NONE)}</span></h3><ol>${s.items.filter((x) => x.title).map((x) => `<li>${keyBox(x.key)}${esc(x.title)}</li>`).join("")}</ol><a class="see" href="#past/${s.date}" aria-label="${korean(s.date)} 자세히 보기">자세히 보기${ic("r")}</a></li>`).join("")}</ul></section>`).join("")}`;
+  }
+
+  /* 악보 화면: sheetMusicMode가 "embed"일 때만 씁니다 */
+  function openViewer() {
+    const { pdf, date } = shown();
+    $("#viewer").innerHTML = `<div class="st"><button class="ic" data-close aria-label="악보 닫기">${ic("x")}</button><h2>${korean(date)} 악보</h2><a href="${esc(pdf.view)}" target="_blank" rel="noopener noreferrer">Drive에서 열기</a></div><div class="pap">${sample ? "<p>샘플이라 악보 파일이 없습니다.<br>시트를 연결하면 여기에 악보가 보입니다.</p>" : `<iframe src="${esc(pdf.embed)}" title="${korean(date)} 악보" allow="fullscreen"></iframe>`}</div>`;
+    $("#viewer").showModal();
+  }
+
+  const PAGES = { week, library, past };
+  const page = () => (PAGES[location.hash.slice(1).split("/")[0]] ? location.hash.slice(1).split("/")[0] : "week");
+  function draw() {
+    const p = page(), old = p === "past" && picked(), w = old || v?.week, main = $("#main");
+    document.querySelectorAll(".nav a").forEach((a) => (a.hash === "#" + p ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
+    let title = { week: "이번 주", library: "곡 라이브러리", past: "지난 셋리스트" }[p], sub = "";
+    if ((p === "week" || old) && w) {
+      const left = DATA.daysBetween(day, w.date), time = DATA.service(w.date)?.time;
+      title = `${korean(w.date)} ${DATA.weekday(w.date) === "일" ? "주일" : DATA.weekday(w.date) + "요일"}`;
+      sub = `${left < 0 ? "지난 예배" : left === 0 ? "오늘" : left === 1 ? "내일" : left + "일 뒤"}${time ? ", " + time : ""}, 인도 ${w.leader || NONE}`;
+    }
+    $("#title").textContent = title; $("#sub").textContent = sub;
+    document.title = `${title} | ${CONFIG.teamName}`;
+    main.innerHTML = v ? (old ? `<a class="back" href="#past">${ic("l")}지난 셋리스트</a>${week()}` : PAGES[p]()) : `<div class="msg">셋리스트를 불러오지 못했습니다<small>${esc(error)}</small><button id="retry">다시 불러오기</button></div>`;
+    const note = $("#notice");
+    note.textContent = v && error ? `새 내용을 불러오지 못해 전에 읽은 셋리스트를 보여줍니다. ${error}` : sample && v ? "샘플 데이터입니다" : "";
+    note.hidden = !note.textContent;
+  }
+  const refresh = () => { day = DATA.today(); v = data ? DATA.view(data, day) : null; };
+
+  async function load() {
+    lastLoad = Date.now();
+    const before = JSON.stringify(data), hadError = error, d0 = day;
+    try { data = await DATA.load(); error = ""; } catch (e) { error = e.message; }
+    if (DATA.today() === d0 && before && JSON.stringify(data) === before && hadError === error) return;
+    refresh();
+    if ($("#viewer").open) return; // 악보를 보는 중에는 화면을 바꾸지 않습니다
+    if (page() === "library" && $("#q") && !hadError && !error) $("#hits").innerHTML = songList(); else draw();
+  }
+
+  let timer;
+  function toast(t) { const e = $("#toast"); e.textContent = t; e.hidden = false; clearTimeout(timer); timer = setTimeout(() => (e.hidden = true), 2600); }
+
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("button,a"); if (!b) return;
+    if (b.tagName === "A") { if (sample && /google\.com/.test(b.hostname)) { e.preventDefault(); toast("샘플이라 악보 파일이 없습니다"); } return; }
+    const d = b.dataset;
+    if (b.id === "retry") { $("#main").innerHTML = '<p class="msg">불러오는 중입니다</p>'; load().then(draw); }
+    else if (d.copy) navigator.clipboard.writeText(d.copy === "mem" ? memberText() : setText()).then(() => toast("복사했습니다. 카톡에 붙여넣으세요."), () => toast("복사하지 못했습니다. 다시 눌러 주세요."));
+    else if (d.go) { cur = +d.go; draw(); $(`[data-go="${cur}"]`).focus({ preventScroll: true }); if ($(".cov").getBoundingClientRect().top < 0) $(".cov").scrollIntoView(); }
+    else if ("view" in d) openViewer();
+    else if ("form" in d) { formOpen = !formOpen; draw(); $("[data-form]").focus({ preventScroll: true }); }
+    else if ("close" in d) $("#viewer").close();
+    else if ("month" in d) { month = d.month; draw(); $(`[data-month="${month}"]`)?.focus({ preventScroll: true }); }
+    else if ("old" in d) { showOld = !showOld; draw(); $("[data-old]")?.focus({ preventScroll: true }); }
+  });
+  $("#viewer").addEventListener("close", () => { $("#viewer").innerHTML = ""; draw(); $("[data-view]")?.focus(); });
+  document.addEventListener("input", (e) => { if (e.target.id === "q") { query = e.target.value.trim(); $("#hits").innerHTML = songList(); } });
+  addEventListener("hashchange", () => { if ($("#viewer").open) $("#viewer").close(); cur = 0; draw(); scrollTo({ top: 0, behavior: "instant" }); });
+  // 화면으로 돌아왔을 때 날짜가 바뀌었거나 1분이 지났으면 시트를 다시 읽습니다
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && (DATA.today() !== day || Date.now() - lastLoad > 6e4)) load(); });
+
+  $("#team").textContent = CONFIG.teamName;
+  theme();
+  load();
+})();
