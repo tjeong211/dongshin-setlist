@@ -38,5 +38,6 @@ window.SAMPLE = (sunday) => {
     setlist: [["날짜", "인도자", "순서", "곡", "이번 주 키", "이번 주 송폼", "메모"],
       ...weeks.flatMap(([n, leader, songs]) => songs.map(([i, key, memo], j) => [day(n), leader, String(j + 1), library[i]?.[0] || "", key, (n === 0 && arr[i]) || "", memo]))],
     weekly: [["날짜", "악보 PDF", "드럼", "피아노", "세컨", "일렉", "베이스", "보컬"], [day(0), "https://drive.google.com/file/d/SAMPLE_PDF/view", "David", "Emily", "Hannah", "Kevin", "Brian", "Grace, Daniel, Sarah"]],
+    practice: [["날짜", "시간", "장소"], [day(-1), "오후 7:00", "본당"], [day(0), "오후 12:30", "찬양팀실"]],
   };
 };

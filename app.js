@@ -5,7 +5,7 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
   const P = {
-    doc: '<path d="M14 3H6v18h12V7zM14 3v4h4M9 12h6M9 16h6"/>', down: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>', play: '<path d="M7 4.5v15l12-7.5z"/>',
+    doc: '<path d="M14 3H6v18h12V7zM14 3v4h4M9 12h6M9 16h6"/>', down: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>', cal: '<path d="M4 6h16v14H4zM4 10.5h16M8.5 3.5V8M15.5 3.5V8"/>', play: '<path d="M7 4.5v15l12-7.5z"/>',
     find: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>', open: '<path d="m5 9 7 7 7-7"/>', l: '<path d="m15 5-7 7 7 7"/>', r: '<path d="m9 5 7 7-7 7"/>', tl: '<path d="M16 5v14L6 12z"/>', tr: '<path d="M8 5v14l10-7z"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
     moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/>', sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M5 19l1.4-1.4M17.6 6.4 19 5"/>',
   };
@@ -36,7 +36,7 @@
   const ext = (href, label, icon, cls = "") => `<a class="${cls}" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${ic(icon)}${label}</a>`;
   const tube = (s) => (s.youtube ? ext(s.youtube, "유튜브", "play") : `<span class="none">유튜브 ${NONE}</span>`);
   function pdfButtons(w) {
-    if (!w.pdf) return `<div class="bt pdf"><span class="none">${w.pdfProblem ? "악보 링크 확인 필요" : "악보 없음"}</span></div>`;
+    if (!w.pdf) return `<div class="bt pdf"><span class="none">${w.pdfProblem ? "악보 링크 확인 필요" : w.date < day ? "악보 없음" : "악보 준비 중"}</span></div>`;
     return `<div class="bt pdf">${embed ? `<button class="p" data-view>${ic("doc")}악보 보기</button>` : ext(w.pdf.view, "악보 보기", "doc", "p")}${ext(w.pdf.download, "다운로드", "down")}</div>`;
   }
 
@@ -120,6 +120,7 @@
     $("#title").textContent = title; $("#sub").textContent = sub;
     const a = $("#list");
     a.hidden = !list; a.href = list || "#"; a.innerHTML = `${ic("play")}${esc(title)} 찬양 플리`;
+    $("#when").hidden = p !== "week" || !v; $("#when").innerHTML = `${ic("cal")}연습 일정`;
     document.title = `${title} | ${CONFIG.teamName}`;
     main.innerHTML = v ? (old ? `<a class="back" href="#past">${ic("l")}지난 셋리스트</a>${week()}` : PAGES[p]()) : `<div class="msg">셋리스트를 불러오지 못했습니다<small>${esc(error)}</small><button id="retry">다시 불러오기</button></div>`;
     const note = $("#notice");
@@ -134,9 +135,18 @@
     try { data = await DATA.load(); error = ""; } catch (e) { error = e.message; }
     if (DATA.today() === d0 && before && JSON.stringify(data) === before && hadError === error) return;
     refresh();
-    if ($("#viewer").open || $("#tempo").open) return; // 악보를 보는 중에는 화면을 바꾸지 않습니다
+    if ($("#viewer").open || $("#tempo").open || $("#plan").open) return; // 악보를 보는 중에는 화면을 바꾸지 않습니다
     if (page() === "library" && $("#q") && !hadError && !error) $("#hits").innerHTML = songList(); else draw();
   }
+
+  /* 연습 일정: 시트의 '연습 일정' 탭에서 오늘부터의 연습을 보여줍니다 */
+  function openPlan() {
+    const near = (d) => { const n = DATA.daysBetween(day, d); return n === 0 ? "오늘" : n === 1 ? "내일" : n + "일 뒤"; };
+    $("#plan").innerHTML = `<div class="th"><h2 id="pt">연습 일정</h2><button class="ic" data-close aria-label="닫기">${ic("x")}</button></div>
+      ${v.practices.length ? `<ul>${v.practices.map((x) => `<li><h3>${dayName(x.date)}<small>${near(x.date)}</small></h3><dl><dt>시간</dt><dd>${esc(x.time || NONE)}</dd><dt>장소</dt><dd>${esc(x.place || NONE)}</dd></dl></li>`).join("")}</ul>` : '<p class="msg">예정된 연습이 없습니다</p>'}`;
+    $("#plan").showModal();
+  }
+  $("#plan").addEventListener("close", () => { draw(); $("#when").focus({ preventScroll: true }); });
 
   /* BPM 고치기: 눈금을 좌우로 밀거나 삼각형 버튼으로 바꾸고, 시트의 곡 라이브러리에 저장합니다 */
   const LOW = 40, HIGH = 220, GAP = 12; // 눈금 하나가 12px
@@ -176,7 +186,7 @@
     }
   }
   $("#tempo").addEventListener("close", () => { $("#tempo").innerHTML = ""; draw(); $("[data-bpm]")?.focus({ preventScroll: true }); });
-  $("#tempo").addEventListener("click", (e) => { if (e.target.id === "tempo") e.target.close(); });
+  for (const id of ["#tempo", "#plan"]) $(id).addEventListener("click", (e) => { if (e.target === $(id)) e.target.close(); });
 
   let timer;
   function toast(t) { const e = $("#toast"); e.textContent = t; e.hidden = false; clearTimeout(timer); timer = setTimeout(() => (e.hidden = true), 2600); }
@@ -186,6 +196,7 @@
     if (b.tagName === "A") { if (sample && /google\.com/.test(b.hostname)) { e.preventDefault(); toast("샘플이라 악보 파일이 없습니다"); } return; }
     const d = b.dataset;
     if (b.id === "retry") { $("#main").innerHTML = '<p class="msg">불러오는 중입니다</p>'; load().then(draw); }
+    else if (b.id === "when") openPlan();
     else if (d.copy) navigator.clipboard.writeText(d.copy === "mem" ? memberText() : setText()).then(() => toast("복사했습니다. 카톡에 붙여넣으세요."), () => toast("복사하지 못했습니다. 다시 눌러 주세요."));
     else if (d.go) { cur = +d.go; draw(); $(`[data-go="${cur}"]`).focus({ preventScroll: true }); if ($(".cov").getBoundingClientRect().top < 0) $(".cov").scrollIntoView(); }
     else if ("view" in d) openViewer();
@@ -198,7 +209,7 @@
   });
   $("#viewer").addEventListener("close", () => { $("#viewer").innerHTML = ""; draw(); $("[data-view]")?.focus(); });
   document.addEventListener("input", (e) => { if (e.target.id === "q") { query = e.target.value.trim(); $("#hits").innerHTML = songList(); } });
-  addEventListener("hashchange", () => { if ($("#tempo").open) $("#tempo").close(); if ($("#viewer").open) $("#viewer").close(); cur = 0; draw(); scrollTo({ top: 0, behavior: "instant" }); });
+  addEventListener("hashchange", () => { for (const id of ["#tempo", "#plan"]) if ($(id).open) $(id).close(); if ($("#viewer").open) $("#viewer").close(); cur = 0; draw(); scrollTo({ top: 0, behavior: "instant" }); });
   // 화면으로 돌아왔을 때 날짜가 바뀌었거나 1분이 지났으면 시트를 다시 읽습니다
   document.addEventListener("visibilitychange", () => { if (!document.hidden && (DATA.today() !== day || Date.now() - lastLoad > 6e4)) load(); });
 

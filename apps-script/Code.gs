@@ -9,6 +9,7 @@ const TABS = {
   "셋리스트": [["날짜", 110], ["인도자", 120], ["순서", 60], ["곡", 220], ["이번 주 키", 90], ["이번 주 송폼", 340], ["메모", 220]],
   "곡 라이브러리": [["곡명", 220], ["아티스트", 140], ["기본 키", 80], ["BPM", 70], ["박자", 70], ["송폼", 340], ["유튜브 링크", 260]],
   "주간 정보": [["날짜", 110], ["악보 PDF", 260], ["드럼", 110], ["피아노", 110], ["세컨", 110], ["일렉", 110], ["베이스", 110], ["보컬", 320]],
+  "연습 일정": [["날짜", 110], ["시간", 160], ["장소", 260]],
 };
 const NOT_MEMBER = ["날짜", "악보 PDF", "찬양 플리"]; // '주간 정보'에서 멤버가 아닌 칸
 const GUIDE = [
@@ -30,7 +31,7 @@ function setup() {
   ss.setSpreadsheetTimeZone(TIME_ZONE);
   const made = Object.keys(TABS).filter((name) => makeTab(ss, name));
 
-  if (FIRST_WEEK && made.length === 3) {
+  if (FIRST_WEEK && made.length === Object.keys(TABS).length) {
     for (const name of ["곡 라이브러리", "셋리스트", "주간 정보"]) {
       const rows = FIRST_WEEK[name];
       ss.getSheetByName(name).getRange(2, 1, rows.length, rows[0].length).setValues(rows);

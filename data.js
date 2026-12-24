@@ -6,7 +6,7 @@
     setlist: ["날짜", "인도자", "순서", "곡", "이번 주 키", "이번 주 송폼", "메모"],
     library: ["곡명", "아티스트", "기본 키", "BPM", "박자", "송폼", "유튜브 링크"],
   };
-  const TAB = { setlist: "셋리스트", library: "곡 라이브러리", weekly: "주간 정보" };
+  const TAB = { setlist: "셋리스트", library: "곡 라이브러리", weekly: "주간 정보", practice: "연습 일정" };
   const norm = (s) => String(s ?? "").normalize("NFC").replace(/\s+/g, " ").trim();
 
   // 날짜는 모두 "2026-12-27" 모양의 글자로 다룹니다.
@@ -99,7 +99,14 @@
       set.members = names.map((h, i) => [h, i === at || i === pdf || i === mix ? "" : norm(r[i])]).filter(([h, n]) => h && n);
       Object.assign(set, parsePdf(r[pdf]), { playlist: mix < 0 ? "" : youtube(r[mix]) });
     }
-    return { songs: songs.sort((a, b) => a.title.localeCompare(b.title, "ko")), sets: list };
+    return { songs: songs.sort((a, b) => a.title.localeCompare(b.title, "ko")), sets: list, practices: practices(raw.practice) };
+  }
+
+  // 연습 일정 탭: 날짜, 시간, 장소. 이 탭이 없으면 구글이 첫 번째 탭을 대신 보내므로 제목 줄을 확인합니다.
+  function practices([head = [], ...rows] = []) {
+    const [d, t, p] = ["날짜", "시간", "장소"].map((h) => head.map(norm).indexOf(h));
+    if (d < 0 || t < 0 || p < 0) return [];
+    return rows.map((r) => ({ date: toDate(r[d]), time: norm(r[t]), place: norm(r[p]) })).filter((x) => x.date).sort((a, b) => a.date.localeCompare(b.date));
   }
 
   // 오늘 날짜에 따라 달라지는 것: 이번 주, 지난 기록, 마지막으로 부른 날짜
@@ -107,10 +114,10 @@
     const past = data.sets.filter((s) => s.date < now && s.items.some((i) => i.title)).reverse();
     const last = new Map();
     for (const s of data.sets) if (s.date <= now) for (const i of s.items) if (i.title) last.set(i.title, s.date);
-    return { week: data.sets.find((s) => s.date >= now && s.items.some((i) => i.title)) || null, past, songs: data.songs.map((s) => ({ ...s, last: last.get(s.title) || "" })) };
+    return { week: data.sets.find((s) => s.date >= now && s.items.some((i) => i.title)) || null, past, practices: data.practices.filter((x) => x.date >= now), songs: data.songs.map((s) => ({ ...s, last: last.get(s.title) || "" })) };
   }
 
-  const service = (date) => (CONFIG.services || []).find((s) => s.day === weekday(date));
+  const service = (date) => (CONFIG.services || []).filter((s) => s.day === weekday(date) && (s.from || "") <= date).sort((a, b) => (a.from || "").localeCompare(b.from || "")).pop();
   function nextService(now) {
     for (let i = 0; i < 7; i++) if (service(addDays(now, i))) return addDays(now, i);
     return now;
@@ -131,9 +138,9 @@
 
   async function load() {
     if (!CONFIG.sheetId?.trim()) return build(SAMPLE(nextSunday(today())));
-    const [setlist, library, weekly] = await Promise.all([readTab("setlist"), readTab("library"), readTab("weekly").catch(() => [])]);
+    const [setlist, library, weekly, practice] = await Promise.all([readTab("setlist"), readTab("library"), readTab("weekly").catch(() => []), readTab("practice").catch(() => [])]);
     // 주간 정보 탭이 없으면 구글이 첫 번째 탭을 대신 보내므로 걸러냅니다.
-    return build({ setlist, library, weekly: weekly[0]?.map(norm).includes("곡") ? [] : weekly });
+    return build({ setlist, library, weekly: weekly[0]?.map(norm).includes("곡") ? [] : weekly, practice });
   }
   const nextSunday = (d) => addDays(d, (7 - utc(d).getUTCDay()) % 7);
 
