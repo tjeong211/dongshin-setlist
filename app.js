@@ -48,11 +48,17 @@
   const mmddyy = () => shown().date.slice(5, 7) + shown().date.slice(8) + shown().date.slice(2, 4);
   const memberTitle = () => `🎸${mmddyy()}Member🎸`;
   const memberText = () => [memberTitle(), ...shown().members.map(([p, n]) => `${p}: ${n}`)].join("\n");
+  // 그 주의 유튜브 영상을 예배 순서대로 묶은 재생목록. 주소만으로 만들어져서 따로 저장하거나 고칠 것이 없습니다
+  const videoId = (url) => (url.match(/(?:youtu\.be\/|[?&]v=|\/(?:shorts|live|embed)\/)([\w-]{11})(?![\w-])/) || [])[1];
+  function playlist() {
+    const ids = [...new Set(songs().map((x) => videoId(x.youtube)).filter(Boolean))];
+    return ids.length > 1 ? "https://www.youtube.com/watch_videos?video_ids=" + ids.join(",") : "";
+  }
   function setText() {
     const line = "——————————————————", ab = Object.entries(CONFIG.abbreviations || {}), name = (x) => `${x.title}(${x.key || NONE})`;
     const body = shown().items.map((x) => x.part || [name(x), ...x.form.map((f) => f.text), ...(x.memo ? [`* ${x.memo}`] : [])].join("\n")).join("\n\n");
     const ref = songs().map((x, i) => `${i + 1}. ${name(x)}${x.youtube ? "\n" + x.youtube : ""}`).join("\n");
-    return [mmddyy(), "", body, line, ...(ab.length ? [...ab.map(([a, b]) => `${a}: ${b}`), line] : []), "Reference", ref, ...(shown().pdf ? ["", "악보 PDF", shown().pdf.view] : [])].join("\n");
+    return [mmddyy(), "", body, line, ...(ab.length ? [...ab.map(([a, b]) => `${a}: ${b}`), line] : []), "Reference", ref, ...(playlist() ? ["", "찬양 플리", playlist()] : []), ...(shown().pdf ? ["", "악보 PDF", shown().pdf.view] : [])].join("\n");
   }
 
   /* 화면 1: 이번 주 */
@@ -102,13 +108,16 @@
   function draw() {
     const p = page(), old = p === "past" && picked(), w = old || v?.week, main = $("#main");
     document.querySelectorAll(".nav a").forEach((a) => (a.hash === "#" + p ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
-    let title = { week: "이번 주", library: "곡 라이브러리", past: "지난 셋리스트" }[p], sub = "";
+    let title = { week: "이번 주", library: "곡 라이브러리", past: "지난 셋리스트" }[p], sub = "", list = "";
     if ((p === "week" || old) && w) {
       const left = DATA.daysBetween(day, w.date), time = DATA.service(w.date)?.time;
       title = `${korean(w.date)} ${DATA.weekday(w.date) === "일" ? "주일" : DATA.weekday(w.date) + "요일"}`;
       sub = `${left < 0 ? "지난 예배" : left === 0 ? "오늘" : left === 1 ? "내일" : left + "일 뒤"}${time ? ", " + time : ""}, 인도 ${w.leader || NONE}`;
+      list = playlist();
     }
     $("#title").textContent = title; $("#sub").textContent = sub;
+    const a = $("#list");
+    a.hidden = !list; a.href = list || "#"; a.innerHTML = `${ic("play")}${esc(title)} 찬양 플리`;
     document.title = `${title} | ${CONFIG.teamName}`;
     main.innerHTML = v ? (old ? `<a class="back" href="#past">${ic("l")}지난 셋리스트</a>${week()}` : PAGES[p]()) : `<div class="msg">셋리스트를 불러오지 못했습니다<small>${esc(error)}</small><button id="retry">다시 불러오기</button></div>`;
     const note = $("#notice");
