@@ -22,5 +22,5 @@ window.CONFIG = {
   sheetMusicMode: "drive",
 
   // 페이지에서 고친 BPM을 시트에 저장하는 주소(Apps Script 웹 앱). 비워 두면 BPM을 고칠 수 없고 보기만 합니다.
-  saveUrl: "",
+  saveUrl: "https://script.google.com/macros/s/AKfycbwFkUlBF8-sb6L3VrDRdghNWbW8vp18i4awSLuFYLj8Iolb3XsDDusm4Zh7HxgXKe5f/exec",
 };
