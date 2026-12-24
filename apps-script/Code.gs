@@ -348,15 +348,18 @@ function makePlaylists() {
     if (done === ids.join(",")) continue;
     try {
       const old = list && playlistItems(list);
-      if (old) old.forEach((x) => YouTube.PlaylistItems.remove(x.id));
-      else {
+      let kept = 0; // 앞에서부터 이미 맞게 들어 있는 영상은 그대로 두고, 나머지만 지우고 다시 넣습니다
+      if (old) {
+        while (kept < old.length && old[kept].contentDetails.videoId === ids[kept]) kept++;
+        for (const x of old.slice(kept)) { YouTube.PlaylistItems.remove(x.id); Utilities.sleep(1000); }
+      } else {
         list = YouTube.Playlists.insert({ snippet: { title: playlistName(k) }, status: { privacyStatus: "unlisted" } }, "snippet,status").id;
         props.setProperty("list" + k, list + " "); // 중간에 멈춰도 같은 것을 또 만들지 않도록 바로 적어 둡니다
       }
-      let first = "";
-      for (const videoId of ids) {
+      let first = kept ? ids[0] : "";
+      for (const videoId of ids.slice(kept)) {
         try {
-          YouTube.PlaylistItems.insert({ snippet: { playlistId: list, resourceId: { kind: "youtube#video", videoId } } }, "snippet");
+          addVideo(list, videoId);
           first = first || videoId;
         } catch (e) {
           if (!/not ?found|notFound|forbidden/i.test(e.message)) throw e;
@@ -373,9 +376,22 @@ function makePlaylists() {
   if (problems.length) throw new Error(problems.join("\n"));
 }
 
+// 연달아 넣으면 유튜브가 "already exists" 같은 오류를 낼 때가 있어, 정말 들어갔는지 보고 아니면 쉬었다가 다시 넣습니다
+function addVideo(list, videoId) {
+  for (let turn = 1; ; turn++) {
+    Utilities.sleep(turn * 1000);
+    try { YouTube.PlaylistItems.insert({ snippet: { playlistId: list, resourceId: { kind: "youtube#video", videoId } } }, "snippet"); return; }
+    catch (e) {
+      if (turn > 4 || !/already exists|cannot be found|abort|unavailable|internal|backend|try again/i.test(e.message)) throw e;
+      Utilities.sleep(turn * 1000);
+      if ((playlistItems(list) || []).some((x) => x.contentDetails.videoId === videoId)) return;
+    }
+  }
+}
+
 // 재생목록 안의 영상들. 유튜브에서 지운 재생목록이면 null
 function playlistItems(list) {
-  try { return YouTube.PlaylistItems.list("id", { playlistId: list, maxResults: 50 }).items || []; }
+  try { return YouTube.PlaylistItems.list("id,contentDetails", { playlistId: list, maxResults: 50 }).items || []; }
   catch (e) { if (/not ?found|cannot be found/i.test(e.message)) return null; throw e; }
 }
 
