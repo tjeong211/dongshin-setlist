@@ -215,6 +215,21 @@
   // 화면으로 돌아왔을 때 날짜가 바뀌었거나 1분이 지났으면 시트를 다시 읽습니다
   document.addEventListener("visibilitychange", () => { if (!document.hidden && (DATA.today() !== day || Date.now() - lastLoad > 6e4)) load(); });
 
+  // 앱을 고쳐 올렸을 때: 브라우저에 저장된 예전 파일로 열렸으면 새 파일을 받아 한 번 새로 엽니다
+  const files = (cache) => Promise.all(["./", "style.css", "config.js", "sample-data.js", "data.js", "app.js"].map((f) => fetch(f, { cache }).then((r) => (r.ok ? r.text() : Promise.reject())))).then((t) => t.join("\n"));
+  const opened = files("force-cache");
+  opened.catch(() => {});
+  async function update() {
+    try {
+      const old = await opened, now = await files("no-cache");
+      if (old === now || document.querySelector("dialog[open]") || query || Date.now() - sessionStorage.getItem("updated") < 6e5) return;
+      sessionStorage.setItem("updated", Date.now());
+      location.reload();
+    } catch {} // 인터넷이 끊겼으면 다음에 다시 봅니다
+  }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) update(); });
+  update();
+
   $("#team").textContent = CONFIG.teamName;
   theme();
   load();
