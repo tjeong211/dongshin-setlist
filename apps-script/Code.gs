@@ -102,7 +102,7 @@ function sync() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) return; // 다른 실행이 아직 끝나지 않았습니다
   const problems = [];
-  for (const step of [linkScores, importDocs, makePlaylists]) { // 하나에 문제가 있어도 나머지는 합니다
+  for (const step of [linkScores, importDocs, ...(otherChannel() ? [] : [makePlaylists])]) { // 하나에 문제가 있어도 나머지는 합니다
     try { step(); SpreadsheetApp.flush(); } catch (e) { problems.push(e.message); }
   }
   lock.releaseLock();
@@ -375,6 +375,41 @@ function makePlaylists() {
   }
   if (problems.length) throw new Error(problems.join("\n"));
 }
+
+// 재생목록만 다른 계정이 만들게 합니다. 시트의 편집자인 그 계정으로 로그인해서 한 번 실행합니다.
+function usePlaylistAccount() {
+  if (typeof YouTube === "undefined") throw new Error("왼쪽 '서비스'에 YouTube Data API v3를 먼저 추가해 주세요.");
+  const props = PropertiesService.getScriptProperties(), mine = myChannel(), lock = LockService.getScriptLock();
+  if (!mine) throw new Error("이 계정에는 유튜브 채널이 없습니다. 유튜브에서 채널을 만든 뒤 다시 실행해 주세요.");
+  lock.waitLock(120000);
+  try {
+    if (otherChannel() !== mine.id) {
+      const lists = Object.keys(props.getProperties()).filter((p) => /^list\d{6}$/.test(p));
+      for (const p of lists) {
+        const old = (YouTube.Playlists.list("snippet", { id: props.getProperty(p).split(" ")[0] }).items || [])[0];
+        if (old && old.snippet.channelId === mine.id) throw new Error(`지금까지 재생목록을 만들던 계정(${mine.snippet.title})입니다. 새 계정으로 로그인해서 실행해 주세요.`);
+      }
+      lists.forEach((p) => props.deleteProperty(p)); // 예전 재생목록은 유튜브에 그대로 두고, 새 계정에 다시 만듭니다
+      props.setProperty("playlistChannel", mine.id);
+    }
+    for (const t of ScriptApp.getProjectTriggers()) if (t.getHandlerFunction() === "playlistTurn") ScriptApp.deleteTrigger(t);
+    ScriptApp.newTrigger("playlistTurn").timeBased().everyMinutes(10).create();
+    makePlaylists();
+  } finally { lock.releaseLock(); }
+  console.log(`완료했습니다. 이제 재생목록은 '${mine.snippet.title}' 채널에 만들어집니다.`);
+}
+
+function playlistTurn() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(1000)) return;
+  try {
+    const mine = myChannel();
+    if (mine && mine.id === otherChannel()) makePlaylists(); // 그 뒤에 또 다른 계정으로 바뀌었으면 아무것도 하지 않습니다
+  } finally { lock.releaseLock(); }
+}
+
+const otherChannel = () => PropertiesService.getScriptProperties().getProperty("playlistChannel");
+const myChannel = () => (YouTube.Channels.list("snippet", { mine: true }).items || [])[0];
 
 // 연달아 넣으면 유튜브가 "already exists" 같은 오류를 낼 때가 있어, 정말 들어갔는지 보고 아니면 쉬었다가 다시 넣습니다
 function addVideo(list, videoId) {
