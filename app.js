@@ -52,7 +52,9 @@
   const dayName = (d) => `${korean(d)} ${DATA.weekday(d) === "일" ? "주일" : DATA.weekday(d) + "요일"}`;
   const videoId = (url) => (url.match(/(?:youtu\.be\/|[?&]v=|\/(?:shorts|live|embed)\/)([\w-]{11})(?![\w-])/) || [])[1];
   function playlist() {
-    if (shown().playlist) return shown().playlist;
+    // 폰의 유튜브 앱은 "영상+목록" 주소를 제대로 열지 못해서 재생목록 화면 주소로 바꿉니다
+    const id = (shown().playlist || "").match(/[?&]list=([\w-]+)/)?.[1];
+    if (id) return `https://www.youtube.com/playlist?list=${id}`;
     const ids = [...new Set(songs().map((x) => videoId(x.youtube)).filter(Boolean))];
     return ids.length > 1 ? `https://www.youtube.com/watch_videos?video_ids=${ids.join(",")}` : "";
   }
