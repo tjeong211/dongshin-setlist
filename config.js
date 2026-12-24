@@ -20,4 +20,7 @@ window.CONFIG = {
   // "drive": 악보 보기를 누르면 새 탭에서 Drive로 엽니다.
   // "embed": 페이지 안에서 전체 화면으로 엽니다.
   sheetMusicMode: "drive",
+
+  // 페이지에서 고친 BPM을 시트에 저장하는 주소(Apps Script 웹 앱). 비워 두면 BPM을 고칠 수 없고 보기만 합니다.
+  saveUrl: "",
 };

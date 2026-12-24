@@ -6,7 +6,7 @@
   const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
   const P = {
     doc: '<path d="M14 3H6v18h12V7zM14 3v4h4M9 12h6M9 16h6"/>', down: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>', play: '<path d="M7 4.5v15l12-7.5z"/>',
-    find: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>', open: '<path d="m5 9 7 7 7-7"/>', l: '<path d="m15 5-7 7 7 7"/>', r: '<path d="m9 5 7 7-7 7"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
+    find: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>', open: '<path d="m5 9 7 7 7-7"/>', l: '<path d="m15 5-7 7 7 7"/>', r: '<path d="m9 5 7 7-7 7"/>', tl: '<path d="M16 5v14L6 12z"/>', tr: '<path d="M8 5v14l10-7z"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
     moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/>', sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M5 19l1.4-1.4M17.6 6.4 19 5"/>',
   };
   const ic = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
@@ -48,13 +48,13 @@
   const mmddyy = () => shown().date.slice(5, 7) + shown().date.slice(8) + shown().date.slice(2, 4);
   const memberTitle = () => `🎸${mmddyy()}Member🎸`;
   const memberText = () => [memberTitle(), ...shown().members.map(([p, n]) => `${p}: ${n}`)].join("\n");
-  // 그 주의 유튜브 영상을 예배 순서대로 묶은 재생목록. 주소만으로 만들어져서 따로 저장하거나 고칠 것이 없습니다
+  // 시트에 적힌 재생목록을 씁니다. 아직 없으면 그 주의 영상을 주소로만 묶은 임시 재생목록을 씁니다(유튜브에 이름이 안 나옵니다)
   const dayName = (d) => `${korean(d)} ${DATA.weekday(d) === "일" ? "주일" : DATA.weekday(d) + "요일"}`;
-  const listName = () => dayName(shown().date) + " 찬양 플리";
   const videoId = (url) => (url.match(/(?:youtu\.be\/|[?&]v=|\/(?:shorts|live|embed)\/)([\w-]{11})(?![\w-])/) || [])[1];
   function playlist() {
+    if (shown().playlist) return shown().playlist;
     const ids = [...new Set(songs().map((x) => videoId(x.youtube)).filter(Boolean))];
-    return ids.length > 1 ? `https://www.youtube.com/watch_videos?video_ids=${ids.join(",")}&title=${encodeURIComponent(listName())}` : "";
+    return ids.length > 1 ? `https://www.youtube.com/watch_videos?video_ids=${ids.join(",")}` : "";
   }
   function setText() {
     const line = "——————————————————", ab = Object.entries(CONFIG.abbreviations || {}), name = (x) => `${x.title}(${x.key || NONE})`;
@@ -72,7 +72,7 @@
     const s = items[cur];
     const rows = shown().items.map((x) => { if (x.part) return `<li class="part">${esc(x.part)}</li>`; const i = n++; return `<li><button class="o" data-go="${i}" ${i === cur ? 'aria-current="true"' : ""}>${keyBox(x.key, color(i))}<span><b>${i + 1}. ${esc(x.title)}</b>${x.memo ? `<small>${esc(x.memo)}</small>` : ""}</span><span class="n">${esc(x.bpm || NONE)}<small>BPM</small></span></button></li>`; }).join("");
     const mem = shown().members, ab = Object.entries(CONFIG.abbreviations || {});
-    return `<div class="wk">${pdfButtons(shown())}<section class="now" aria-label="고른 곡"><div class="cov ${color(cur)}"><h2>${esc(s.title)}</h2><div class="hero"><div class="k${long(s.key || NONE)}">${esc(s.key || NONE)}</div><div class="b">${esc(s.bpm || NONE)}<small>BPM, 박자 ${esc(s.meter || NONE)}</small></div></div></div>${s.memo ? `<p class="memo">${esc(s.memo)}</p>` : ""}<div class="bt"><button data-form aria-expanded="${formOpen}">${ic("open")}송폼 ${formOpen ? "접기" : "보기"}</button>${tube(s)}</div>${formOpen ? form(s) : ""}</section>
+    return `<div class="wk">${pdfButtons(shown())}<section class="now" aria-label="고른 곡"><div class="cov ${color(cur)}"><h2>${esc(s.title)}</h2><div class="hero"><div class="k${long(s.key || NONE)}">${esc(s.key || NONE)}</div>${CONFIG.saveUrl ? `<button class="b" data-bpm aria-label="BPM ${esc(s.bpm || NONE)}, 고치기">` : `<div class="b">`}${esc(s.bpm || NONE)}<small>BPM, 박자 ${esc(s.meter || NONE)}</small>${CONFIG.saveUrl ? "</button>" : "</div>"}</div></div>${s.memo ? `<p class="memo">${esc(s.memo)}</p>` : ""}<div class="bt"><button data-form aria-expanded="${formOpen}">${ic("open")}송폼 ${formOpen ? "접기" : "보기"}</button>${tube(s)}</div>${formOpen ? form(s) : ""}</section>
       <div class="col"><section class="side"><div class="sh"><h2>예배 순서</h2><button data-copy="set">카톡용 복사</button></div><ol>${rows}</ol></section>${mem?.length ? `<section class="side"><div class="sh"><h2>${esc(memberTitle())}</h2><button data-copy="mem">복사</button></div><dl>${mem.map(([p, names]) => `<div><dt>${esc(p)}</dt><dd>${names.split(/\s*,\s*/).map((n, i, all) => `<span>${esc(n)}${i < all.length - 1 ? "," : ""}</span>`).join(" ")}</dd></div>`).join("")}</dl></section>` : ""}${ab.length ? `<details class="side ab"><summary>송폼 약어 보기${ic("open")}</summary><dl>${ab.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join("")}</dl></details>` : ""}</div></div>`;
   }
 
@@ -134,9 +134,49 @@
     try { data = await DATA.load(); error = ""; } catch (e) { error = e.message; }
     if (DATA.today() === d0 && before && JSON.stringify(data) === before && hadError === error) return;
     refresh();
-    if ($("#viewer").open) return; // 악보를 보는 중에는 화면을 바꾸지 않습니다
+    if ($("#viewer").open || $("#tempo").open) return; // 악보를 보는 중에는 화면을 바꾸지 않습니다
     if (page() === "library" && $("#q") && !hadError && !error) $("#hits").innerHTML = songList(); else draw();
   }
+
+  /* BPM 고치기: 눈금을 좌우로 밀거나 삼각형 버튼으로 바꾸고, 시트의 곡 라이브러리에 저장합니다 */
+  const LOW = 40, HIGH = 220, GAP = 12; // 눈금 하나가 12px
+  let tempo = 0;
+  function openTempo() {
+    const s = songs()[cur], box = $("#tempo"), key = store.get("password");
+    box.innerHTML = `<form><div class="th"><h2 id="tt">${esc(s.title)}</h2><button type="button" class="ic" data-close aria-label="닫기">${ic("x")}</button></div>
+      <div class="tn"><button type="button" data-step="-1" aria-label="1 느리게">${ic("tl")}</button><output aria-live="polite"></output><button type="button" data-step="1" aria-label="1 빠르게">${ic("tr")}</button></div>
+      <div class="ru" tabindex="-1" aria-hidden="true"><div style="width:calc(100% + ${(HIGH - LOW) * GAP}px)">${Array.from({ length: (HIGH - LOW) / 10 + 1 }, (_, i) => `<i style="left:calc(50cqw + ${i * 10 * GAP}px)">${LOW + i * 10}</i>`).join("")}</div></div>
+      <label ${key ? "hidden" : ""}>팀 비밀번호<input type="password" autocomplete="off" value="${esc(key || "")}"></label><p role="alert"></p><button class="p">저장</button></form>`;
+    box.dataset.title = s.title;
+    box.showModal();
+    const ruler = box.querySelector(".ru");
+    ruler.onscroll = () => showTempo(LOW + Math.round(ruler.scrollLeft / GAP));
+    setTempo(+s.bpm || 80);
+    box.querySelector("[data-step='1']").focus();
+    box.querySelector("form").onsubmit = saveTempo;
+  }
+  function showTempo(n) { tempo = Math.min(HIGH, Math.max(LOW, n)); $("#tempo output").innerHTML = `${tempo}<small>BPM</small>`; }
+  function setTempo(n) { showTempo(Math.round(n)); $("#tempo .ru").scrollLeft = (tempo - LOW) * GAP; }
+  async function saveTempo(e) {
+    e.preventDefault();
+    const box = $("#tempo"), title = box.dataset.title, bpm = String(tempo), input = box.querySelector("input"), say = box.querySelector("[role=alert]"), button = box.querySelector(".p");
+    if (!input.value) { say.textContent = "팀 비밀번호를 넣어 주세요."; input.focus(); return; }
+    button.disabled = true; button.textContent = "저장하는 중"; say.textContent = "";
+    let answer;
+    try { answer = await (await fetch(CONFIG.saveUrl, { method: "POST", body: JSON.stringify({ title, bpm, password: input.value }), signal: AbortSignal.timeout(20000) })).json(); }
+    catch { answer = { error: "저장하지 못했습니다. 인터넷을 확인하고 다시 눌러 주세요." }; }
+    button.disabled = false; button.textContent = "저장";
+    if (answer.ok) {
+      store.set("password", input.value);
+      for (const x of [...data.songs, ...data.sets.flatMap((s) => s.items)]) if (x.title === title) x.bpm = bpm;
+      refresh(); box.close(); toast(`${title} BPM을 ${bpm}으로 저장했습니다.`);
+    } else {
+      say.textContent = answer.error;
+      if (answer.password) { store.set("password", ""); input.value = ""; input.closest("label").hidden = false; input.focus(); }
+    }
+  }
+  $("#tempo").addEventListener("close", () => { $("#tempo").innerHTML = ""; draw(); $("[data-bpm]")?.focus({ preventScroll: true }); });
+  $("#tempo").addEventListener("click", (e) => { if (e.target.id === "tempo") e.target.close(); });
 
   let timer;
   function toast(t) { const e = $("#toast"); e.textContent = t; e.hidden = false; clearTimeout(timer); timer = setTimeout(() => (e.hidden = true), 2600); }
@@ -150,13 +190,15 @@
     else if (d.go) { cur = +d.go; draw(); $(`[data-go="${cur}"]`).focus({ preventScroll: true }); if ($(".cov").getBoundingClientRect().top < 0) $(".cov").scrollIntoView(); }
     else if ("view" in d) openViewer();
     else if ("form" in d) { formOpen = !formOpen; draw(); $("[data-form]").focus({ preventScroll: true }); }
-    else if ("close" in d) $("#viewer").close();
+    else if ("close" in d) b.closest("dialog").close();
+    else if ("bpm" in d) openTempo();
+    else if (d.step) setTempo(tempo + +d.step);
     else if ("month" in d) { month = d.month; draw(); $(`[data-month="${month}"]`)?.focus({ preventScroll: true }); }
     else if ("old" in d) { showOld = !showOld; draw(); $("[data-old]")?.focus({ preventScroll: true }); }
   });
   $("#viewer").addEventListener("close", () => { $("#viewer").innerHTML = ""; draw(); $("[data-view]")?.focus(); });
   document.addEventListener("input", (e) => { if (e.target.id === "q") { query = e.target.value.trim(); $("#hits").innerHTML = songList(); } });
-  addEventListener("hashchange", () => { if ($("#viewer").open) $("#viewer").close(); cur = 0; draw(); scrollTo({ top: 0, behavior: "instant" }); });
+  addEventListener("hashchange", () => { if ($("#tempo").open) $("#tempo").close(); if ($("#viewer").open) $("#viewer").close(); cur = 0; draw(); scrollTo({ top: 0, behavior: "instant" }); });
   // 화면으로 돌아왔을 때 날짜가 바뀌었거나 1분이 지났으면 시트를 다시 읽습니다
   document.addEventListener("visibilitychange", () => { if (!document.hidden && (DATA.today() !== day || Date.now() - lastLoad > 6e4)) load(); });
 

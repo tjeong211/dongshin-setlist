@@ -10,8 +10,9 @@ const TABS = {
   "곡 라이브러리": [["곡명", 220], ["아티스트", 140], ["기본 키", 80], ["BPM", 70], ["박자", 70], ["송폼", 340], ["유튜브 링크", 260]],
   "주간 정보": [["날짜", 110], ["악보 PDF", 260], ["드럼", 110], ["피아노", 110], ["세컨", 110], ["일렉", 110], ["베이스", 110], ["보컬", 320]],
 };
+const NOT_MEMBER = ["날짜", "악보 PDF", "찬양 플리"]; // '주간 정보'에서 멤버가 아닌 칸
 const GUIDE = [
-  "1. 아래 폴더 안에 구글 문서를 만들고 제목을 예배 날짜로 적습니다. (예: 122726) 지난주 문서를 복사해서 고치면 편합니다.",
+  "1. 아래 폴더의 '예시 문서'를 복사(파일 → 사본 만들기)해서 같은 폴더에 두고, 제목을 예배 날짜로 바꿉니다. (예: 122726) 지난주 문서를 복사해도 됩니다.",
   "2. 곡마다 '제목(키)' 또는 '제목(키, BPM)'을 쓰고 바로 아래에 송폼을 적습니다. 곡 사이는 한 줄 띄웁니다. 사도신경 같은 순서는 한 줄로 적습니다.",
   "3. 문서에 '인도자: 이름'을 적고, 멤버는 '122726Member' 아래에 '드럼: 이름'처럼 적습니다. 이름은 성까지 적습니다. (예: 홍길동)",
   "4. 문서 아래 'Reference'에 '1. 곡 제목'과 그 아랫줄에 유튜브 링크를 적습니다.",
@@ -21,7 +22,7 @@ const GUIDE = [
 const FIRST_WEEK = null;
 
 function onOpen() {
-  SpreadsheetApp.getUi().createMenu("찬양팀").addItem("문서와 악보 지금 가져오기", "syncNow").addToUi();
+  SpreadsheetApp.getUi().createMenu("찬양팀").addItem("문서와 악보 지금 가져오기", "syncNow").addItem("BPM 수정 비밀번호 정하기", "setPassword").addToUi();
 }
 
 function setup() {
@@ -98,8 +99,14 @@ function syncNow() {
 }
 
 function sync() {
-  linkScores(); // 문서에 문제가 있어도 악보는 연결되도록 먼저 합니다
-  importDocs();
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(1000)) return; // 다른 실행이 아직 끝나지 않았습니다
+  const problems = [];
+  for (const step of [linkScores, importDocs, makePlaylists]) { // 하나에 문제가 있어도 나머지는 합니다
+    try { step(); SpreadsheetApp.flush(); } catch (e) { problems.push(e.message); }
+  }
+  lock.releaseLock();
+  if (problems.length) throw new Error(problems.join("\n")); // 시트 주인에게 Google이 이메일로 알려 줍니다
 }
 
 /* ---------- 이름 ---------- */
@@ -108,7 +115,7 @@ function sync() {
 // 이름이 같은 사람이 둘이면 누구인지 알 수 없으므로 그대로 둡니다.
 function fullNames(plan) {
   const week = readTab("주간 정보"), found = {};
-  const cells = [...plan.members.map((m) => m[1]), ...week.rows.flatMap((r) => r.filter((v, c) => !["날짜", "악보 PDF"].includes(week.head[c])))];
+  const cells = [...plan.members.map((m) => m[1]), ...week.rows.flatMap((r) => r.filter((v, c) => !NOT_MEMBER.includes(week.head[c])))];
   for (const full of cells.join(",").split(/[,/&]/).map(norm).filter((x) => /^[가-힣]{3}$/.test(x))) (found[full.slice(1)] = found[full.slice(1)] || new Set()).add(full);
   const swap = (v) => v && v.replace(/(^|[^가-힣])([가-힣]{2})(?![가-힣])/g, (all, before, name) => (Object.hasOwn(found, name) && found[name].size === 1 ? before + [...found[name]][0] : all));
   for (const x of plan.items) { x.memo = swap(x.memo); if (x.form) x.form = x.form.map(swap); }
@@ -189,7 +196,7 @@ function importDocs() {
     } catch (e) { problems.push(`${k} 문서: ${e.message}`); }
   }
   if (done) linkScores(); // 문서로 새로 생긴 날짜의 악보
-  if (problems.length) throw new Error(problems.join("\n")); // 시트 주인에게 Google이 이메일로 알려 줍니다
+  if (problems.length) throw new Error(problems.join("\n"));
 }
 
 // 문서 글을 곡, 인도자, 멤버, 유튜브로 나눕니다
@@ -314,6 +321,96 @@ function savePlan(k, plan) {
   for (const [part, names] of plan.members) {
     let c = week.head.findIndex((h) => same(h) === same(part));
     if (c < 0) { c = week.head.push(part) - 1; week.sheet.getRange(1, c + 1).setValue(part).setFontWeight("bold"); }
-    if (part !== "날짜" && part !== "악보 PDF") week.sheet.getRange(row, c + 1).setValue(names);
+    if (!NOT_MEMBER.includes(part)) week.sheet.getRange(row, c + 1).setValue(names);
   }
+}
+
+/* ---------- 유튜브 재생목록 ---------- */
+
+// 날짜마다 "12월 27일 주일 찬양 플리" 재생목록을 이 시트 주인의 유튜브에 만듭니다(일부 공개: 링크가 있는 사람만).
+// Apps Script의 '서비스'에 YouTube Data API v3를 추가해야 작동하고, 없으면 건너뜁니다.
+// 곡이나 순서, 링크가 바뀐 날짜만 같은 재생목록에 다시 채웁니다.
+function makePlaylists() {
+  if (typeof YouTube === "undefined") return;
+  const props = PropertiesService.getScriptProperties(), lib = readTab("곡 라이브러리"), set = readTab("셋리스트"), weeks = {}, problems = [];
+  const video = {};
+  for (const r of lib.rows) video[same(r[lib.at("곡명")])] = (String(r[lib.at("유튜브 링크")]).match(/(?:youtu\.be\/|[?&]v=|\/(?:shorts|live|embed)\/)([\w-]{11})(?![\w-])/) || [])[1];
+  let day = "";
+  for (const r of set.rows) {
+    day = r[set.at("날짜")] === "" ? day : dateKey(r[set.at("날짜")]);
+    const id = video[same(r[set.at("곡")])];
+    if (day && id && !(weeks[day] = weeks[day] || []).includes(id)) weeks[day].push(id);
+  }
+  for (const k of Object.keys(weeks)) {
+    const ids = weeks[k];
+    if (ids.length < 2) continue;
+    let [list, done] = (props.getProperty("list" + k) || "").split(" ");
+    if (done === ids.join(",")) continue;
+    try {
+      const old = list && playlistItems(list);
+      if (old) old.forEach((x) => YouTube.PlaylistItems.remove(x.id));
+      else {
+        list = YouTube.Playlists.insert({ snippet: { title: playlistName(k) }, status: { privacyStatus: "unlisted" } }, "snippet,status").id;
+        props.setProperty("list" + k, list + " "); // 중간에 멈춰도 같은 것을 또 만들지 않도록 바로 적어 둡니다
+      }
+      let first = "";
+      for (const videoId of ids) {
+        try {
+          YouTube.PlaylistItems.insert({ snippet: { playlistId: list, resourceId: { kind: "youtube#video", videoId } } }, "snippet");
+          first = first || videoId;
+        } catch (e) {
+          if (!/not ?found|notFound|forbidden/i.test(e.message)) throw e;
+          console.warn(`${k}: 재생목록에 넣을 수 없는 영상 ${videoId}`); // 지워졌거나 비공개인 영상만 빼고 계속합니다
+        }
+      }
+      if (!first) throw new Error("넣을 수 있는 영상이 없습니다.");
+      let week = readTab("주간 정보"), c = week.at("찬양 플리");
+      if (c < 0) { c = week.head.length; week.sheet.getRange(1, c + 1).setValue("찬양 플리").setFontWeight("bold"); }
+      week.sheet.getRange(weekRow(k), c + 1).setValue(`https://www.youtube.com/watch?v=${first}&list=${list}`);
+      props.setProperty("list" + k, list + " " + ids.join(","));
+    } catch (e) { problems.push(`${k} 재생목록: ${e.message}`); }
+  }
+  if (problems.length) throw new Error(problems.join("\n"));
+}
+
+// 재생목록 안의 영상들. 유튜브에서 지운 재생목록이면 null
+function playlistItems(list) {
+  try { return YouTube.PlaylistItems.list("id", { playlistId: list, maxResults: 50 }).items || []; }
+  catch (e) { if (/not ?found|cannot be found/i.test(e.message)) return null; throw e; }
+}
+
+function playlistName(k) {
+  const d = new Date(isoDate(k) + "T12:00:00Z").getUTCDay();
+  return `${+k.slice(0, 2)}월 ${+k.slice(2, 4)}일 ${d ? "일월화수목금토"[d] + "요일" : "주일"} 찬양 플리`;
+}
+
+/* ---------- 페이지에서 BPM 고치기 (웹 앱) ---------- */
+
+function setPassword() {
+  const ui = SpreadsheetApp.getUi(), answer = ui.prompt("BPM 수정 비밀번호", "페이지에서 BPM을 고칠 때 쓸 팀 비밀번호를 6자 이상으로 정해 주세요. 다른 곳에서 쓰는 비밀번호는 쓰지 마세요.", ui.ButtonSet.OK_CANCEL);
+  const word = answer.getResponseText().trim();
+  if (answer.getSelectedButton() !== ui.Button.OK) return;
+  if (word.length < 6) { ui.alert("6자 이상으로 다시 정해 주세요."); return; }
+  PropertiesService.getScriptProperties().setProperty("password", word);
+  ui.alert("비밀번호를 정했습니다.");
+}
+
+function doPost(e) {
+  let answer;
+  try { answer = saveBpm(JSON.parse(e.postData.contents)); }
+  catch (error) { console.error(error); answer = { error: "저장하지 못했습니다. 잠시 뒤 다시 눌러 주세요." }; }
+  return ContentService.createTextOutput(JSON.stringify(answer)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// 이미 있는 곡의 BPM 칸만 고칠 수 있습니다
+function saveBpm({ title, bpm, password }) {
+  const word = PropertiesService.getScriptProperties().getProperty("password"), cache = CacheService.getScriptCache(), wrong = +(cache.get("wrong") || 0);
+  if (!word) return { error: "시트 메뉴 '찬양팀'에서 비밀번호를 먼저 정해 주세요." };
+  if (wrong >= 20) return { error: "비밀번호가 여러 번 틀렸습니다. 10분 뒤 다시 해 주세요." };
+  if (String(password || "").trim() !== word) { cache.put("wrong", String(wrong + 1), 600); return { error: "비밀번호가 맞지 않습니다.", password: true }; }
+  if (!/^\d{2,3}$/.test(bpm) || +bpm < 40 || +bpm > 220) return { error: "BPM은 40부터 220까지 넣을 수 있습니다." };
+  const lib = readTab("곡 라이브러리"), i = lib.rows.findIndex((r) => same(r[lib.at("곡명")]) === same(title));
+  if (!same(title) || i < 0) return { error: "곡 라이브러리에 없는 곡입니다." };
+  lib.sheet.getRange(i + 2, lib.at("BPM") + 1).setValue(String(bpm));
+  return { ok: true };
 }

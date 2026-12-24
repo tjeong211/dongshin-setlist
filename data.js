@@ -92,12 +92,12 @@
     const list = [...sets.values()].sort((a, b) => a.date.localeCompare(b.date));
     for (const s of list) s.items.sort((a, b) => (a.order === b.order ? a.row - b.row : a.order - b.order));
     // 주간 정보 탭: 날짜 한 줄에 악보 PDF와 파트별 이름. 파트 칸은 시트에서 자유롭게 늘릴 수 있습니다.
-    const [head = [], ...rows] = raw.weekly || [], names = head.map(norm), at = names.indexOf("날짜"), pdf = names.indexOf("악보 PDF");
+    const [head = [], ...rows] = raw.weekly || [], names = head.map(norm), at = names.indexOf("날짜"), pdf = names.indexOf("악보 PDF"), mix = names.indexOf("찬양 플리");
     if (at >= 0) for (const r of rows) {
       const set = sets.get(toDate(r[at]));
       if (!set) continue;
-      set.members = names.map((h, i) => [h, i === at || i === pdf ? "" : norm(r[i])]).filter(([h, n]) => h && n);
-      Object.assign(set, parsePdf(r[pdf]));
+      set.members = names.map((h, i) => [h, i === at || i === pdf || i === mix ? "" : norm(r[i])]).filter(([h, n]) => h && n);
+      Object.assign(set, parsePdf(r[pdf]), { playlist: mix < 0 ? "" : youtube(r[mix]) });
     }
     return { songs: songs.sort((a, b) => a.title.localeCompare(b.title, "ko")), sets: list };
   }
