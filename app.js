@@ -49,10 +49,12 @@
   const memberTitle = () => `🎸${mmddyy()}Member🎸`;
   const memberText = () => [memberTitle(), ...shown().members.map(([p, n]) => `${p}: ${n}`)].join("\n");
   // 그 주의 유튜브 영상을 예배 순서대로 묶은 재생목록. 주소만으로 만들어져서 따로 저장하거나 고칠 것이 없습니다
+  const dayName = (d) => `${korean(d)} ${DATA.weekday(d) === "일" ? "주일" : DATA.weekday(d) + "요일"}`;
+  const listName = () => dayName(shown().date) + " 찬양 플리";
   const videoId = (url) => (url.match(/(?:youtu\.be\/|[?&]v=|\/(?:shorts|live|embed)\/)([\w-]{11})(?![\w-])/) || [])[1];
   function playlist() {
     const ids = [...new Set(songs().map((x) => videoId(x.youtube)).filter(Boolean))];
-    return ids.length > 1 ? "https://www.youtube.com/watch_videos?video_ids=" + ids.join(",") : "";
+    return ids.length > 1 ? `https://www.youtube.com/watch_videos?video_ids=${ids.join(",")}&title=${encodeURIComponent(listName())}` : "";
   }
   function setText() {
     const line = "——————————————————", ab = Object.entries(CONFIG.abbreviations || {}), name = (x) => `${x.title}(${x.key || NONE})`;
@@ -111,7 +113,7 @@
     let title = { week: "이번 주", library: "곡 라이브러리", past: "지난 셋리스트" }[p], sub = "", list = "";
     if ((p === "week" || old) && w) {
       const left = DATA.daysBetween(day, w.date), time = DATA.service(w.date)?.time;
-      title = `${korean(w.date)} ${DATA.weekday(w.date) === "일" ? "주일" : DATA.weekday(w.date) + "요일"}`;
+      title = dayName(w.date);
       sub = `${left < 0 ? "지난 예배" : left === 0 ? "오늘" : left === 1 ? "내일" : left + "일 뒤"}${time ? ", " + time : ""}, 인도 ${w.leader || NONE}`;
       list = playlist();
     }
