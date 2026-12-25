@@ -184,10 +184,10 @@ function linkScores() {
 
 // 그 주 악보 PDF를 곡마다 나눠 '곡별 악보' 폴더에 넣고, 곡 라이브러리에 링크를 적습니다.
 // Apps Script의 '서비스'에 Drive API를 추가해야 작동하고, 없으면 건너뜁니다.
-// 악보나 그 주의 곡이 바뀐 날짜만, 한 번에 하나씩 합니다. 세 번 실패하면 악보를 다시 올릴 때까지 멈춥니다.
+// 악보나 그 주의 곡이 바뀐 날짜만 합니다. 오래 걸리면 나머지는 다음 차례에 하고, 세 번 실패하면 악보를 다시 올릴 때까지 멈춥니다.
 function splitScores() {
   if (typeof Drive === "undefined") return;
-  const props = PropertiesService.getScriptProperties(), pdfs = newestByDate("application/pdf"), set = readTab("셋리스트"), weeks = {};
+  const props = PropertiesService.getScriptProperties(), pdfs = newestByDate("application/pdf"), set = readTab("셋리스트"), weeks = {}, problems = [], start = Date.now();
   let day = "";
   for (const r of set.rows) {
     day = r[set.at("날짜")] === "" ? day : dateKey(r[set.at("날짜")]);
@@ -195,15 +195,18 @@ function splitScores() {
     if (day && title && !(weeks[day] = weeks[day] || []).some((x) => x.title === title)) weeks[day].push({ title, key: norm(r[set.at("이번 주 키")]) });
   }
   for (const k of Object.keys(pdfs).filter((x) => weeks[x]).sort((a, b) => isoDate(b).localeCompare(isoDate(a)))) {
-    const stamp = [pdfs[k].getId(), pdfs[k].getLastUpdated().getTime(), ...weeks[k].map((x) => x.title)].join(" ");
+    if (Date.now() - start > 90000) break;
+    const stamp = ["v2", pdfs[k].getId(), pdfs[k].getLastUpdated().getTime(), ...weeks[k].map((x) => x.title)].join(" ");
     const [old, tries] = (props.getProperty("split" + k) || "").split("\n"), turn = old === stamp ? tries : "0";
     if (turn === "ok" || +turn >= 3) continue;
     props.setProperty("split" + k, `${stamp}\n${+turn + 1}`);
-    const missing = splitScore(k, pdfs[k], weeks[k]);
-    props.setProperty("split" + k, stamp + "\nok");
-    if (missing.length) throw new Error(`${k} 악보에서 제목을 찾지 못한 곡: ${missing.join(", ")}`);
-    return;
+    try {
+      const missing = splitScore(k, pdfs[k], weeks[k]);
+      props.setProperty("split" + k, stamp + "\nok");
+      if (missing.length) problems.push(`${k} 악보에서 제목을 찾지 못한 곡: ${missing.join(", ")}`);
+    } catch (e) { problems.push(`${k} 곡별 악보: ${e.message}`); }
   }
+  if (problems.length) throw new Error(problems.join("\n"));
 }
 
 function splitScore(k, file, songs) {
@@ -225,7 +228,8 @@ function splitScore(k, file, songs) {
   return songs.map((x) => x.title).filter((t) => !found[t]);
 }
 
-// 쪽마다 어느 곡인지 정합니다. 제목이 없는 쪽은 앞 곡의 다음 쪽입니다. 결과: { 곡명: [쪽 번호(0부터)] }
+// 쪽마다 어느 곡인지 정합니다. 제목이 없는 쪽은 앞 곡의 다음 쪽입니다.
+// 글자를 거의 읽지 못한 쪽은, 예배 순서에서 바로 다음 곡이 어디에도 없으면 그 곡으로 봅니다. 결과: { 곡명: [쪽 번호(0부터)] }
 function matchPages(texts, titles) {
   const flat = (v) => norm(v).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
   const longest = (list) => list.filter((a) => !list.some((b) => b !== a && flat(b).includes(flat(a)))); // '은혜'와 '주의 은혜'가 함께 맞으면 긴 제목
@@ -234,11 +238,12 @@ function matchPages(texts, titles) {
     const cut = l.search(/\(\s*[A-Ga-g][#♯b♭]?m?\s*([-~→]|\)|,)/);
     return flat(l) === flat(t) || (cut > 0 && flat(l.slice(0, cut)).endsWith(flat(t)));
   }))));
-  const sure = new Set(head.flat()), found = {};
+  const sure = new Set(head.flat()), found = {}, seen = (t) => sure.has(t) || texts.some((x) => flat(x).includes(flat(t)));
   let now = [];
   texts.forEach((text, i) => {
     const loose = head[i].length ? [] : longest(titles.filter((t) => !sure.has(t) && flat(text).includes(flat(t))));
-    now = head[i].length ? head[i] : loose.length ? loose : now.slice(-1);
+    const next = titles[titles.indexOf(now[now.length - 1]) + 1], blind = flat(text).length < 15 && next && !seen(next);
+    now = head[i].length ? head[i] : loose.length ? loose : blind ? [next] : now.slice(-1);
     for (const t of now) (found[t] = found[t] || []).push(i);
   });
   return found;
