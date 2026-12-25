@@ -26,5 +26,5 @@ window.CONFIG = {
   saveUrl: "https://script.google.com/macros/s/AKfycbwFkUlBF8-sb6L3VrDRdghNWbW8vp18i4awSLuFYLj8Iolb3XsDDusm4Zh7HxgXKe5f/exec",
 
   // 휴대폰 알림(OneSignal)의 App ID. 비워 두면 알림 버튼이 보이지 않습니다. 비밀 열쇠(API key)는 여기에 적지 마세요.
-  pushAppId: "",
+  pushAppId: "6c91d7a3-5117-44af-97ce-f4f517a5d685",
 };

@@ -12,7 +12,7 @@ const TABS = {
   "연습 일정": [["날짜", 110], ["시간", 160], ["장소", 260]],
 };
 const PAGE_URL = "https://tjeong211.github.io/dongshin-setlist/"; // 알림을 누르면 열리는 주소
-const PUSH_APP = ""; // OneSignal App ID. config.js의 pushAppId와 같은 글자. 비워 두면 알림을 보내지 않습니다
+const PUSH_APP = "6c91d7a3-5117-44af-97ce-f4f517a5d685"; // OneSignal App ID. config.js의 pushAppId와 같은 글자. 비워 두면 알림을 보내지 않습니다
 const NOT_MEMBER = ["날짜", "악보 PDF", "찬양 플리"]; // '주간 정보'에서 멤버가 아닌 칸
 const GUIDE = [
   "1. 아래 폴더의 '예시 문서'를 복사(파일 → 사본 만들기)해서 같은 폴더에 두고, 제목을 예배 날짜로 바꿉니다. (예: 122726) 지난주 문서를 복사해도 됩니다.",
