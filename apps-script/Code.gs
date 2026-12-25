@@ -7,7 +7,7 @@ const FOLDER_NAME = "찬양팀 악보 PDF";
 const TIME_ZONE = "America/Los_Angeles";
 const TABS = {
   "셋리스트": [["날짜", 110], ["인도자", 120], ["순서", 60], ["곡", 220], ["이번 주 키", 90], ["이번 주 송폼", 340], ["메모", 220]],
-  "곡 라이브러리": [["곡명", 220], ["아티스트", 140], ["기본 키", 80], ["BPM", 70], ["박자", 70], ["송폼", 340], ["유튜브 링크", 260]],
+  "곡 라이브러리": [["곡명", 220], ["아티스트", 140], ["기본 키", 80], ["BPM", 70], ["박자", 70], ["송폼", 340], ["유튜브 링크", 260], ["악보 PDF", 260]],
   "주간 정보": [["날짜", 110], ["악보 PDF", 260], ["드럼", 110], ["피아노", 110], ["세컨", 110], ["일렉", 110], ["베이스", 110], ["보컬", 320]],
   "연습 일정": [["날짜", 110], ["시간", 160], ["장소", 260]],
 };
@@ -106,7 +106,7 @@ function sync() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) return; // 다른 실행이 아직 끝나지 않았습니다
   const problems = [];
-  for (const step of [linkScores, importDocs, ...(otherChannel() ? [] : [makePlaylists]), sendNews]) { // 하나에 문제가 있어도 나머지는 합니다
+  for (const step of [linkScores, importDocs, ...(otherChannel() ? [] : [makePlaylists]), sendNews, splitScores]) { // 하나에 문제가 있어도 나머지는 합니다
     try { step(); SpreadsheetApp.flush(); } catch (e) { problems.push(e.message); }
   }
   lock.releaseLock();
@@ -178,6 +178,146 @@ function linkScores() {
     const cell = week.sheet.getRange(weekRow(k), week.at("악보 PDF") + 1), url = "https://drive.google.com/file/d/" + pdfs[k].getId() + "/view";
     if (cell.getValue() !== url) cell.setValue(url);
   }
+}
+
+/* ---------- 곡별 악보 ---------- */
+
+// 그 주 악보 PDF를 곡마다 나눠 '곡별 악보' 폴더에 넣고, 곡 라이브러리에 링크를 적습니다.
+// Apps Script의 '서비스'에 Drive API를 추가해야 작동하고, 없으면 건너뜁니다.
+// 악보나 그 주의 곡이 바뀐 날짜만, 한 번에 하나씩 합니다. 세 번 실패하면 악보를 다시 올릴 때까지 멈춥니다.
+function splitScores() {
+  if (typeof Drive === "undefined") return;
+  const props = PropertiesService.getScriptProperties(), pdfs = newestByDate("application/pdf"), set = readTab("셋리스트"), weeks = {};
+  let day = "";
+  for (const r of set.rows) {
+    day = r[set.at("날짜")] === "" ? day : dateKey(r[set.at("날짜")]);
+    const title = norm(r[set.at("곡")]);
+    if (day && title && !(weeks[day] = weeks[day] || []).some((x) => x.title === title)) weeks[day].push({ title, key: norm(r[set.at("이번 주 키")]) });
+  }
+  for (const k of Object.keys(pdfs).filter((x) => weeks[x]).sort((a, b) => isoDate(b).localeCompare(isoDate(a)))) {
+    const stamp = [pdfs[k].getId(), pdfs[k].getLastUpdated().getTime(), ...weeks[k].map((x) => x.title)].join(" ");
+    const [old, tries] = (props.getProperty("split" + k) || "").split("\n"), turn = old === stamp ? tries : "0";
+    if (turn === "ok" || +turn >= 3) continue;
+    props.setProperty("split" + k, `${stamp}\n${+turn + 1}`);
+    const missing = splitScore(k, pdfs[k], weeks[k]);
+    props.setProperty("split" + k, stamp + "\nok");
+    if (missing.length) throw new Error(`${k} 악보에서 제목을 찾지 못한 곡: ${missing.join(", ")}`);
+    return;
+  }
+}
+
+function splitScore(k, file, songs) {
+  const lib = pdfLib(), pdf = now(lib.PDFDocument.load(new Uint8Array(file.getBlob().getBytes()), { updateMetadata: false })), count = pdf.getPageCount();
+  if (count > 40) throw new Error(`${k} 악보가 40쪽을 넘어 곡별로 나누지 못했습니다.`);
+  const take = (pages, name) => {
+    const part = now(lib.PDFDocument.create());
+    now(part.copyPages(pdf, pages)).forEach((p) => part.addPage(p));
+    return Utilities.newBlob(Array.from(new Int8Array(now(part.save()).buffer)), "application/pdf", name);
+  };
+  const texts = Array.from({ length: count }, (_, i) => readPage(take([i], `임시 ${k} ${i + 1}`)));
+  const found = matchPages(texts, songs.map((x) => x.title)), folder = songFolder();
+  for (const { title, key } of songs) {
+    if (!found[title]) continue;
+    const name = `${title.replace(/[\\/]/g, " ")}${key ? ` (${key})` : ""} ${k}.pdf`, before = folder.getFilesByName(name), made = folder.createFile(take(found[title], name));
+    while (before.hasNext()) { const f = before.next(); if (f.getId() !== made.getId()) f.setTrashed(true); } // 같은 주 악보를 다시 올렸을 때 예전 것
+    linkSong(title, k, made);
+  }
+  return songs.map((x) => x.title).filter((t) => !found[t]);
+}
+
+// 쪽마다 어느 곡인지 정합니다. 제목이 없는 쪽은 앞 곡의 다음 쪽입니다. 결과: { 곡명: [쪽 번호(0부터)] }
+function matchPages(texts, titles) {
+  const flat = (v) => norm(v).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const longest = (list) => list.filter((a) => !list.some((b) => b !== a && flat(b).includes(flat(a)))); // '은혜'와 '주의 은혜'가 함께 맞으면 긴 제목
+  // 제목 줄: 줄 전체가 제목이거나, 제목 바로 뒤에 (키)가 있음
+  const head = texts.map((text) => longest(titles.filter((t) => String(text).split(/[\n\r\v]/).some((l) => {
+    const cut = l.search(/\(\s*[A-Ga-g][#♯b♭]?m?\s*([-~→]|\)|,)/);
+    return flat(l) === flat(t) || (cut > 0 && flat(l.slice(0, cut)).endsWith(flat(t)));
+  }))));
+  const sure = new Set(head.flat()), found = {};
+  let now = [];
+  texts.forEach((text, i) => {
+    const loose = head[i].length ? [] : longest(titles.filter((t) => !sure.has(t) && flat(text).includes(flat(t))));
+    now = head[i].length ? head[i] : loose.length ? loose : now.slice(-1);
+    for (const t of now) (found[t] = found[t] || []).push(i);
+  });
+  return found;
+}
+
+// 한 쪽을 임시 구글 문서로 바꿔 글자를 읽고(그림 악보도 읽습니다) 임시 문서는 바로 지웁니다
+function readPage(blob) {
+  const id = Drive.Files.create({ name: blob.getName(), mimeType: "application/vnd.google-apps.document" }, blob, { ocrLanguage: "ko", fields: "id" }).id;
+  try { return DocumentApp.openById(id).getBody().getText(); } finally { Drive.Files.remove(id); }
+}
+
+function songFolder() {
+  const props = PropertiesService.getScriptProperties(), id = props.getProperty("songFolder");
+  if (id) return DriveApp.getFolderById(id);
+  const folder = scoreFolder().createFolder("곡별 악보"); // 악보 폴더 안이라 볼 수 있는 사람도 같습니다
+  props.setProperty("songFolder", folder.getId());
+  return folder;
+}
+
+// 곡 라이브러리의 '악보 PDF' 칸. 더 최근 예배의 악보나 직접 넣은 파일(이름 끝에 날짜가 없음)은 바꾸지 않습니다
+function linkSong(title, k, file) {
+  const lib = readTab("곡 라이브러리"), i = lib.rows.findIndex((r) => same(r[lib.at("곡명")]) === same(title));
+  let c = lib.at("악보 PDF");
+  if (i < 0) return;
+  if (c < 0) { c = lib.head.length; lib.sheet.getRange(1, c + 1).setValue("악보 PDF").setFontWeight("bold").setBackground("#3f51c4").setFontColor("#ffffff"); }
+  const old = norm(lib.rows[i][c]), id = (old.match(/\/d\/([\w-]+)/) || [])[1];
+  if (old) {
+    let name = "";
+    try { name = DriveApp.getFileById(id).getName(); } catch (e) { return; }
+    const day = (name.match(/ (\d{6})\.pdf$/) || [])[1];
+    if (!day || isoDate(day) > isoDate(k)) return;
+  }
+  lib.sheet.getRange(i + 2, c + 1).setValue("https://drive.google.com/file/d/" + file.getId() + "/view");
+}
+
+// PDF를 나누는 공개 라이브러리(pdf-lib 1.17.1). 내용이 바뀌었으면 쓰지 않습니다
+function pdfLib() {
+  const blob = UrlFetchApp.fetch("https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js").getBlob(), lib = {};
+  const sum = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, blob.getBytes()).map((b) => ((b + 256) % 256).toString(16).padStart(2, "0")).join("");
+  if (sum !== "0f9a5cad07941f0826586c94e089d89b918c46e5c17cf2d5a3c6f666e3bc694f") throw new Error("pdf-lib 파일이 예상과 달라 악보를 나누지 않았습니다.");
+  new Function("exports", "module", "setTimeout", "Promise", blob.getDataAsString("UTF-8"))(lib, { exports: lib }, (f) => f(), Now);
+  return lib;
+}
+
+// Apps Script에는 기다리는 기능이 없어서, 약속(Promise)을 그 자리에서 바로 끝내는 것으로 바꿔 씁니다
+class Now {
+  constructor(run) {
+    this.waiting = [];
+    const end = (state, v) => {
+      if (this.state) return;
+      if (state === 1 && v && typeof v.then === "function") { v.then((x) => end(1, x), (e) => end(2, e)); return; }
+      this.state = state; this.value = v;
+      this.waiting.splice(0).forEach((f) => f());
+    };
+    try { run((v) => end(1, v), (e) => end(2, e)); } catch (e) { end(2, e); }
+  }
+  then(good, bad) {
+    return new Now((ok, no) => {
+      const go = () => {
+        const f = this.state === 1 ? good : bad;
+        try { if (f) ok(f(this.value)); else (this.state === 1 ? ok : no)(this.value); } catch (e) { no(e); }
+      };
+      this.state ? go() : this.waiting.push(go);
+    });
+  }
+  static resolve(v) { return new Now((ok) => ok(v)); }
+  static all(list) {
+    return new Now((ok, no) => {
+      const out = [];
+      let left = list.length;
+      if (!left) ok(out);
+      list.forEach((x, i) => Now.resolve(x).then((v) => { out[i] = v; if (!--left) ok(out); }, no));
+    });
+  }
+}
+
+function now(promise) {
+  if (promise.state === 1) return promise.value;
+  throw promise.state === 2 ? promise.value : new Error("PDF를 처리하지 못했습니다.");
 }
 
 /* ---------- 구글 문서 ---------- */

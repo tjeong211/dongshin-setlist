@@ -61,7 +61,7 @@
     const head = (rows[0] || []).map(norm);
     const missing = NEED[kind].filter((n) => !head.includes(n));
     if (missing.length) throw new Error(`'${TAB[kind]}' 탭에서 ${missing.map((m) => `'${m}'`).join(", ")} 칸을 찾지 못했습니다.`);
-    return rows.slice(1).map((r) => Object.fromEntries(NEED[kind].map((n) => [n, r[head.indexOf(n)] ?? ""])));
+    return rows.slice(1).map((r) => Object.fromEntries([...NEED[kind], "악보 PDF"].map((n) => [n, r[head.indexOf(n)] ?? ""])));
   }
 
   function build(raw) {
@@ -70,7 +70,7 @@
       const title = norm(r["곡명"]);
       if (!title || byName.has(title)) continue;
       const song = { title, artist: norm(r["아티스트"]), key: norm(r["기본 키"]), bpm: norm(r["BPM"]), meter: norm(r["박자"]),
-        form: parseForm(r["송폼"]), youtube: youtube(r["유튜브 링크"]), last: "" };
+        form: parseForm(r["송폼"]), youtube: youtube(r["유튜브 링크"]), pdf: parsePdf(r["악보 PDF"]).pdf, last: "" };
       songs.push(song); byName.set(title, song);
     }
     const sets = new Map();
