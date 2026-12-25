@@ -11,6 +11,8 @@ const TABS = {
   "주간 정보": [["날짜", 110], ["악보 PDF", 260], ["드럼", 110], ["피아노", 110], ["세컨", 110], ["일렉", 110], ["베이스", 110], ["보컬", 320]],
   "연습 일정": [["날짜", 110], ["시간", 160], ["장소", 260]],
 };
+const PAGE_URL = "https://tjeong211.github.io/dongshin-setlist/"; // 알림을 누르면 열리는 주소
+const PUSH_APP = ""; // OneSignal App ID. config.js의 pushAppId와 같은 글자. 비워 두면 알림을 보내지 않습니다
 const NOT_MEMBER = ["날짜", "악보 PDF", "찬양 플리"]; // '주간 정보'에서 멤버가 아닌 칸
 const GUIDE = [
   "1. 아래 폴더의 '예시 문서'를 복사(파일 → 사본 만들기)해서 같은 폴더에 두고, 제목을 예배 날짜로 바꿉니다. (예: 122726) 지난주 문서를 복사해도 됩니다.",
@@ -23,7 +25,8 @@ const GUIDE = [
 const FIRST_WEEK = null;
 
 function onOpen() {
-  SpreadsheetApp.getUi().createMenu("찬양팀").addItem("문서와 악보 지금 가져오기", "syncNow").addItem("BPM 수정 비밀번호 정하기", "setPassword").addToUi();
+  SpreadsheetApp.getUi().createMenu("찬양팀").addItem("문서와 악보 지금 가져오기", "syncNow").addItem("BPM 수정 비밀번호 정하기", "setPassword")
+    .addSeparator().addItem("알림 열쇠 넣기", "setPushKey").addItem("시험 알림 보내기", "testPush").addToUi();
 }
 
 function setup() {
@@ -103,7 +106,7 @@ function sync() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) return; // 다른 실행이 아직 끝나지 않았습니다
   const problems = [];
-  for (const step of [linkScores, importDocs, ...(otherChannel() ? [] : [makePlaylists])]) { // 하나에 문제가 있어도 나머지는 합니다
+  for (const step of [linkScores, importDocs, ...(otherChannel() ? [] : [makePlaylists]), sendNews]) { // 하나에 문제가 있어도 나머지는 합니다
     try { step(); SpreadsheetApp.flush(); } catch (e) { problems.push(e.message); }
   }
   lock.releaseLock();
@@ -434,6 +437,78 @@ function playlistItems(list) {
 function playlistName(k) {
   const d = new Date(isoDate(k) + "T12:00:00Z").getUTCDay();
   return `${+k.slice(0, 2)}월 ${+k.slice(2, 4)}일 ${d ? "일월화수목금토"[d] + "요일" : "주일"} 찬양 플리`;
+}
+
+/* ---------- 새 소식 알림 (OneSignal) ---------- */
+
+const NEWS = { // 이번에 새로 올라온 것 → 알림 글
+  "콘티": "이번주 찬양 콘티가 올라왔어요!",
+  "악보": "이번주 찬양 악보가 올라왔어요!",
+  "공지": "이번주 멤버/연습 공지가 올라왔어요!",
+  "콘티 악보": "이번주 찬양 콘티와 악보가 올라왔어요!",
+  "콘티 공지": "이번주 찬양 콘티와 멤버/연습 공지가 올라왔어요!",
+  "악보 공지": "이번주 찬양 악보와 멤버/연습 공지가 올라왔어요!",
+  "콘티 악보 공지": "이번주 콘티, 악보, 멤버/연습 공지가 모두 올라왔어요!",
+};
+
+// 오늘부터 이번 주 일요일까지의 날짜에 올라와 있는 것. 예: ["122726 콘티", "122726 악보", "122726 멤버", "122626 연습"]
+function weekNews() {
+  const today = Utilities.formatDate(new Date(), TIME_ZONE, "yyyy-MM-dd"), end = new Date(today + "T12:00:00Z"), news = new Set();
+  end.setUTCDate(end.getUTCDate() + ((7 - end.getUTCDay()) % 7));
+  const sunday = end.toISOString().slice(0, 10), add = (k, what) => { if (k && isoDate(k) >= today && isoDate(k) <= sunday) news.add(k + " " + what); };
+  const set = readTab("셋리스트"), week = readTab("주간 정보");
+  let day = "";
+  for (const r of set.rows) {
+    day = r[set.at("날짜")] === "" ? day : dateKey(r[set.at("날짜")]);
+    if (norm(r[set.at("곡")])) add(day, "콘티");
+  }
+  for (const r of week.rows) {
+    if (norm(r[week.at("악보 PDF")])) add(dateKey(r[0]), "악보");
+    if (r.some((v, c) => week.head[c] && !NOT_MEMBER.includes(week.head[c]) && norm(v))) add(dateKey(r[0]), "멤버");
+  }
+  if (SpreadsheetApp.getActive().getSheetByName("연습 일정")) for (const r of readTab("연습 일정").rows) if (r.slice(1).some(norm)) add(dateKey(r[0]), "연습");
+  return [...news];
+}
+
+// 처음 올라온 것만 한 번 알립니다. 고친 것은 알리지 않고, 밤(오후 10시~오전 8시)에 올라온 것은 아침에 알립니다
+function sendNews() {
+  const props = PropertiesService.getScriptProperties(), hour = +Utilities.formatDate(new Date(), TIME_ZONE, "H");
+  if (!PUSH_APP || !props.getProperty("pushKey") || hour < 8 || hour >= 22) return;
+  const sent = (props.getProperty("news") || "").split(","), fresh = weekNews().filter((x) => !sent.includes(x));
+  if (!fresh.length) return;
+  const kinds = fresh.map((x) => x.slice(7).replace(/멤버|연습/, "공지"));
+  push(NEWS[["콘티", "악보", "공지"].filter((x) => kinds.includes(x)).join(" ")]);
+  props.setProperty("news", [...sent, ...fresh].filter(Boolean).slice(-40).join(","));
+}
+
+// 알림을 켠 모든 기기로 보냅니다. 받을 기기가 하나도 없으면 false
+function push(text) {
+  const answer = UrlFetchApp.fetch("https://api.onesignal.com/notifications", {
+    method: "post", contentType: "application/json", muteHttpExceptions: true,
+    headers: { Authorization: "Key " + PropertiesService.getScriptProperties().getProperty("pushKey") },
+    payload: JSON.stringify({ app_id: PUSH_APP, target_channel: "push", filters: [{ field: "session_count", relation: ">", value: "0" }], headings: { en: "동신 찬양팀" }, contents: { en: text }, web_url: PAGE_URL }),
+  });
+  const code = answer.getResponseCode(), body = answer.getContentText();
+  if (code >= 300) throw new Error(`알림을 보내지 못했습니다 (${code}): ${body.slice(0, 300)}`);
+  return !!JSON.parse(body).id;
+}
+
+function setPushKey() {
+  const ui = SpreadsheetApp.getUi(), props = PropertiesService.getScriptProperties();
+  const answer = ui.prompt("알림 열쇠", "OneSignal에서 만든 App API key(os_v2_app_ 로 시작)를 붙여넣어 주세요. 다른 사람에게 보내거나 시트에 적지 마세요.", ui.ButtonSet.OK_CANCEL), key = answer.getResponseText().trim();
+  if (answer.getSelectedButton() !== ui.Button.OK) return;
+  if (!/^os_v2_app_\w+$/.test(key)) { ui.alert("os_v2_app_ 로 시작하는 글자 전체를 다시 붙여넣어 주세요."); return; }
+  if (!props.getProperty("pushKey")) props.setProperty("news", weekNews().join(",")); // 이미 올라와 있던 것은 알리지 않습니다
+  props.setProperty("pushKey", key);
+  ui.alert("알림 열쇠를 저장했습니다.");
+}
+
+function testPush() {
+  const ui = SpreadsheetApp.getUi();
+  if (!PUSH_APP || !PropertiesService.getScriptProperties().getProperty("pushKey")) { ui.alert("'알림 열쇠 넣기'를 먼저 해 주세요."); return; }
+  if (ui.alert("알림을 켠 모든 팀원에게 시험 알림을 보냅니다. 보낼까요?", ui.ButtonSet.OK_CANCEL) !== ui.Button.OK) return;
+  try { ui.alert(push("시험 알림입니다. 잘 보이면 성공이에요!") ? "보냈습니다. 1분쯤 안에 도착합니다." : "아직 알림을 켠 기기가 없습니다. 앱에서 '알림 받기'를 먼저 켜 주세요."); }
+  catch (e) { ui.alert(e.message); }
 }
 
 /* ---------- 페이지에서 BPM 고치기 (웹 앱) ---------- */

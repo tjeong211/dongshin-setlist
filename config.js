@@ -24,4 +24,7 @@ window.CONFIG = {
 
   // 페이지에서 고친 BPM을 시트에 저장하는 주소(Apps Script 웹 앱). 비워 두면 BPM을 고칠 수 없고 보기만 합니다.
   saveUrl: "https://script.google.com/macros/s/AKfycbwFkUlBF8-sb6L3VrDRdghNWbW8vp18i4awSLuFYLj8Iolb3XsDDusm4Zh7HxgXKe5f/exec",
+
+  // 휴대폰 알림(OneSignal)의 App ID. 비워 두면 알림 버튼이 보이지 않습니다. 비밀 열쇠(API key)는 여기에 적지 마세요.
+  pushAppId: "",
 };

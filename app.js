@@ -7,6 +7,7 @@
   const P = {
     doc: '<path d="M14 3H6v18h12V7zM14 3v4h4M9 12h6M9 16h6"/>', down: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>', cal: '<path d="M4 6h16v14H4zM4 10.5h16M8.5 3.5V8M15.5 3.5V8"/>', play: '<path d="M7 4.5v15l12-7.5z"/>',
     find: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>', open: '<path d="m5 9 7 7 7-7"/>', l: '<path d="m15 5-7 7 7 7"/>', r: '<path d="m9 5 7 7-7 7"/>', tl: '<path d="M16 5v14L6 12z"/>', tr: '<path d="M8 5v14l10-7z"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
+    bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4"/>',
     moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/>', sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M5 19l1.4-1.4M17.6 6.4 19 5"/>',
   };
   const ic = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
@@ -137,7 +138,7 @@
     try { data = await DATA.load(); error = ""; } catch (e) { error = e.message; }
     if (DATA.today() === d0 && before && JSON.stringify(data) === before && hadError === error) return;
     refresh();
-    if ($("#viewer").open || $("#tempo").open || $("#plan").open) return; // 악보를 보는 중에는 화면을 바꾸지 않습니다
+    if ($("#viewer").open || $("#tempo").open || $("#plan").open || $("#push").open) return; // 악보를 보는 중에는 화면을 바꾸지 않습니다
     if (page() === "library" && $("#q") && !hadError && !error) $("#hits").innerHTML = songList(); else draw();
   }
 
@@ -149,6 +150,55 @@
     $("#plan").showModal();
   }
   $("#plan").addEventListener("close", () => { draw(); $("#when").focus({ preventScroll: true }); });
+
+  /* 휴대폰 알림: 켜는 사람만 OneSignal을 불러옵니다. 알림은 Apps Script의 sendNews가 보냅니다 */
+  let oneSignal;
+  function startPush() {
+    return (oneSignal ||= new Promise((done, fail) => {
+      const base = location.pathname.replace(/[^/]*$/, "") + "push/", tag = document.createElement("script");
+      (window.OneSignalDeferred ||= []).push(async (o) => {
+        try {
+          await o.init({ appId: CONFIG.pushAppId, serviceWorkerPath: base.slice(1) + "OneSignalSDKWorker.js", serviceWorkerParam: { scope: base }, welcomeNotification: { title: CONFIG.teamName, message: "알림을 켰습니다. 새 소식이 올라오면 알려 드릴게요!" } });
+          done(o);
+        } catch (e) { fail(e); }
+      });
+      tag.src = "https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js";
+      tag.onerror = fail;
+      document.head.append(tag);
+      setTimeout(fail, 20000);
+    }));
+  }
+  const pushOn = () => store.get("push") === "on" && window.Notification?.permission === "granted";
+  function bell() {
+    $("#bell").hidden = !CONFIG.pushAppId;
+    $("#bell").innerHTML = ic("bell");
+    $("#bell").setAttribute("aria-pressed", pushOn());
+  }
+  function openPush() {
+    const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const able = "Notification" in window && "serviceWorker" in navigator && "PushManager" in window, on = pushOn();
+    let body;
+    if (apple && !navigator.standalone) body = "<p>아이폰과 아이패드는 홈 화면에 추가한 앱에서만 알림을 받을 수 있습니다.</p><ol><li>홈 화면에 예전 셋리스트 아이콘이 있으면 지웁니다.</li><li>사파리로 이 페이지를 열고 공유 버튼을 누릅니다.</li><li>'홈 화면에 추가'를 누릅니다.</li><li>새 아이콘으로 열어 종 모양을 다시 누릅니다.</li></ol>";
+    else if (!able) body = `<p>${apple ? "휴대폰 설정에서 iOS를 16.4 이상으로 업데이트해 주세요." : "이 브라우저는 알림을 받을 수 없습니다. 카톡에서 여셨다면 크롬으로 열어 주세요."}</p>`;
+    else if (Notification.permission === "denied") body = "<p>이 기기에서 알림이 막혀 있습니다. 휴대폰 설정의 알림에서 이 앱(또는 브라우저)을 허용한 뒤 다시 열어 주세요.</p>";
+    else body = `<p>${on ? "이 기기로 알림을 받고 있습니다." : "이번 주 콘티, 악보, 멤버/연습 공지가 올라오면 이 기기로 알려 드립니다."}</p>${on ? "" : "<p>누르면 이 기기의 알림 주소가 알림 서비스 OneSignal에 저장됩니다. 언제든 끌 수 있습니다.</p>"}<p role="alert"></p><button class="p ${on ? "off" : ""}" data-push="${on ? "off" : "on"}" disabled>준비하는 중</button>`;
+    $("#push").innerHTML = `<div class="th"><h2 id="nt">알림 받기</h2><button class="ic" data-close aria-label="닫기">${ic("x")}</button></div>${body}`;
+    $("#push").showModal();
+    const button = $("#push [data-push]");
+    // 아이폰은 누른 바로 그 순간에만 허용을 물을 수 있어서, 미리 불러온 뒤 버튼을 켭니다
+    if (button) startPush().then(() => { button.disabled = false; button.textContent = on ? "알림 끄기" : "알림 받기"; }, () => { oneSignal = null; $("#push [role=alert]").textContent = "알림을 준비하지 못했습니다. 인터넷이나 광고 차단을 확인하고 앱을 다시 열어 주세요."; button.remove(); });
+  }
+  async function setPush(button) {
+    const want = button.dataset.push === "on", say = $("#push [role=alert]"), o = window.OneSignal;
+    button.disabled = true;
+    try {
+      await (want ? o.User.PushSubscription.optIn() : o.User.PushSubscription.optOut());
+      if (want && Notification.permission !== "granted") { say.textContent = "알림을 허용해야 받을 수 있습니다."; button.disabled = false; return; }
+      store.set("push", want ? "on" : "");
+      bell(); $("#push").close(); toast(want ? "알림을 켰습니다" : "알림을 껐습니다");
+    } catch { say.textContent = "바꾸지 못했습니다. 잠시 뒤 다시 눌러 주세요."; button.disabled = false; }
+  }
+  $("#push").addEventListener("close", () => { draw(); $("#bell").focus({ preventScroll: true }); });
 
   /* BPM 고치기: 눈금을 좌우로 밀거나 삼각형 버튼으로 바꾸고, 시트의 곡 라이브러리에 저장합니다 */
   const LOW = 40, HIGH = 220, GAP = 12; // 눈금 하나가 12px
@@ -188,7 +238,7 @@
     }
   }
   $("#tempo").addEventListener("close", () => { $("#tempo").innerHTML = ""; draw(); $("[data-bpm]")?.focus({ preventScroll: true }); });
-  for (const id of ["#tempo", "#plan"]) $(id).addEventListener("click", (e) => { if (e.target === $(id)) e.target.close(); });
+  for (const id of ["#tempo", "#plan", "#push"]) $(id).addEventListener("click", (e) => { if (e.target === $(id)) e.target.close(); });
 
   let timer;
   function toast(t) { const e = $("#toast"); e.textContent = t; e.hidden = false; clearTimeout(timer); timer = setTimeout(() => (e.hidden = true), 2600); }
@@ -199,6 +249,8 @@
     const d = b.dataset;
     if (b.id === "retry") { $("#main").innerHTML = '<p class="msg">불러오는 중입니다</p>'; load().then(draw); }
     else if (b.id === "when") openPlan();
+    else if (b.id === "bell") openPush();
+    else if (d.push) setPush(b);
     else if (d.copy) navigator.clipboard.writeText(d.copy === "mem" ? memberText() : setText()).then(() => toast("복사했습니다. 카톡에 붙여넣으세요."), () => toast("복사하지 못했습니다. 다시 눌러 주세요."));
     else if (d.go) { cur = +d.go; draw(); $(`[data-go="${cur}"]`).focus({ preventScroll: true }); if ($(".cov").getBoundingClientRect().top < 0) $(".cov").scrollIntoView(); }
     else if ("view" in d) openViewer();
@@ -211,7 +263,7 @@
   });
   $("#viewer").addEventListener("close", () => { $("#viewer").innerHTML = ""; draw(); $("[data-view]")?.focus(); });
   document.addEventListener("input", (e) => { if (e.target.id === "q") { query = e.target.value.trim(); $("#hits").innerHTML = songList(); } });
-  addEventListener("hashchange", () => { for (const id of ["#tempo", "#plan"]) if ($(id).open) $(id).close(); if ($("#viewer").open) $("#viewer").close(); cur = 0; draw(); scrollTo({ top: 0, behavior: "instant" }); });
+  addEventListener("hashchange", () => { for (const id of ["#tempo", "#plan", "#push"]) if ($(id).open) $(id).close(); if ($("#viewer").open) $("#viewer").close(); cur = 0; draw(); scrollTo({ top: 0, behavior: "instant" }); });
   // 화면으로 돌아왔을 때 날짜가 바뀌었거나 1분이 지났으면 시트를 다시 읽습니다
   document.addEventListener("visibilitychange", () => { if (!document.hidden && (DATA.today() !== day || Date.now() - lastLoad > 6e4)) load(); });
 
@@ -232,5 +284,7 @@
 
   $("#team").textContent = CONFIG.teamName;
   theme();
+  bell();
+  if (CONFIG.pushAppId && pushOn()) startPush().catch(() => {}); // 켜 둔 기기는 알림 주소를 최신으로 유지합니다
   load();
 })();

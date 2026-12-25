@@ -3,7 +3,7 @@
   "short_name": "셋리스트",
   "lang": "ko",
   "start_url": "./",
-  "display": "browser",
+  "display": "standalone",
   "background_color": "#edf0fa",
   "theme_color": "#edf0fa",
   "icons": [
