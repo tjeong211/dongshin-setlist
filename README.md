@@ -14,3 +14,4 @@
 - 악보 파일과 가사는 이 저장소에 올리지 않습니다. 저장소와 시트는 누구나 볼 수 있으니 연락처도 적지 않습니다.
 - 교회 계정으로 넘기는 방법은 [HANDOVER.md](HANDOVER.md)에 있습니다.
 - 아이콘은 [Material Design Icons](https://pictogrammers.com/library/mdi/)의 playlist-music입니다. (Apache 2.0)
+- 수련회 아이콘은 [Solar Icons](https://icon-sets.iconify.design/solar/bonfire-linear/)(480 Design)의 Bonfire Linear입니다. ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/))
