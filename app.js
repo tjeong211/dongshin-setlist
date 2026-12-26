@@ -7,6 +7,7 @@
   const P = {
     doc: '<path d="M14 3H6v18h12V7zM14 3v4h4M9 12h6M9 16h6"/>', down: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>', cal: '<path d="M4 6h16v14H4zM4 10.5h16M8.5 3.5V8M15.5 3.5V8"/>', play: '<path d="M7 4.5v15l12-7.5z"/>',
     find: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>', open: '<path d="m5 9 7 7 7-7"/>', l: '<path d="m15 5-7 7 7 7"/>', r: '<path d="m9 5 7 7-7 7"/>', tl: '<path d="M16 5v14L6 12z"/>', tr: '<path d="M8 5v14l10-7z"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
+    mega: '<path d="M4 10v4h4l9 5V5l-9 5zM20 10v4"/>',
     bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4"/>',
     moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/>', sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M5 19l1.4-1.4M17.6 6.4 19 5"/>',
   };
@@ -67,6 +68,25 @@
     const body = shown().items.map((x) => x.part || [name(x), ...x.form.map((f) => f.text), ...(x.memo ? [`* ${x.memo}`] : [])].join("\n")).join("\n\n");
     const ref = songs().map((x, i) => `${i + 1}. ${name(x)}${x.youtube ? "\n" + x.youtube : ""}`).join("\n");
     return [shown().retreat ? `${shown().name} (${korean(shown().date)})` : mmddyy(), "", body, line, ...(ab.length ? [...ab.map(([a, b]) => `${a}: ${b}`), line] : []), "Reference", ref, ...(playlist() ? ["", "찬양 플리", playlist()] : []), ...(shown().pdf ? ["", "악보 PDF", shown().pdf.view] : [])].join("\n");
+  }
+
+  /* 홈: 이번 주 플리와 소식 */
+  const near = (d) => { const n = DATA.daysBetween(day, d); return n < 0 ? "지난 연습" : n === 0 ? "오늘" : n === 1 ? "내일" : n + "일 뒤"; };
+  function home() {
+    const w = v.week, p = v.practices[0], soon = p && DATA.daysBetween(day, p.date), list = w && playlist(), n = w ? songs().length : 0;
+    // 한 줄에 세 곡. 남는 곡은 마지막 줄을 채우고, 네 곡이면 두 줄로 나눕니다
+    const wide = (i) => (n === 4 || (n % 3 === 2 && i >= n - 2) ? " two" : n % 3 === 1 && i === n - 1 ? " one" : "");
+    const tile = (x, i) => { const id = videoId(x.youtube), c = `${color(i)}${wide(i)}`; return id ? `<a class="${c}" href="${esc(x.youtube)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(x.title)} 듣기"><b>${esc(x.title)}</b><img src="https://i.ytimg.com/vi/${id}/mqdefault.jpg" alt="" referrerpolicy="no-referrer"><i>${ic("play")}</i></a>` : `<div class="${c}"><b>${esc(x.title)}</b></div>`; };
+    const score = !w?.pdf ? "" : embed ? `<button data-view>${ic("doc")}악보 보기</button>` : ext(w.pdf.view, "악보 보기", "doc"), play = list ? ext(list, "플리 듣기", "play") : "";
+    // 연습 날과 예배 날에는 악보 버튼이, 평소에는 플리 버튼이 앞에 크게 나옵니다
+    const buttons = (soon === 0 || w?.date === day ? [score, play] : [play, score]).filter(Boolean);
+    const album = w ? `<section class="alb" aria-label="이번 주 플리"><div class="tiles">${songs().map(tile).join("")}</div><h2>${dayName(w.date)} 플리</h2><p>${n}곡${songs().some((x) => videoId(x.youtube)) ? ", 그림을 누르면 그 곡만 듣기" : ""}</p>${buttons.length ? `<div class="hb">${buttons.join("")}</div>` : ""}</section>`
+      : `<div class="msg">${korean(DATA.nextService(day))} 셋리스트가 아직 없습니다<small>올라오면 여기에 플리가 보입니다.</small></div>`;
+    const rows = [
+      p && `<li><i class="c2">${ic("cal")}</i><span><b>${soon < 2 ? near(p.date) : soon < 7 ? DATA.weekday(p.date) + "요일에" : korean(p.date) + "에"} 연습이 있어요</b><small>${esc([p.time || "시간 " + NONE, p.place].filter(Boolean).join(", "))}</small></span><button data-plan>${near(p.date)}</button></li>`,
+      w?.pdf && `<li><i class="c1">${ic("doc")}</i><span><b>악보가 올라왔어요</b><small>${dayName(w.date)}</small></span>${embed ? "<button data-view>보기</button>" : `<a href="${esc(w.pdf.view)}" target="_blank" rel="noopener noreferrer" aria-label="악보 보기">보기</a>`}</li>`,
+    ].filter(Boolean);
+    return `<div class="home">${album}<section class="news"><h2>소식</h2>${v.notices.map((x) => `<div class="pin"><p>${ic("mega")}공지</p><b>${esc(x.text)}</b></div>`).join("")}${rows.length ? `<ul>${rows.join("")}</ul>` : v.notices.length ? "" : '<div class="msg">새 소식이 없습니다</div>'}</section></div>`;
   }
 
   /* 화면 1: 이번 주 */
@@ -131,13 +151,13 @@
     $("#viewer").showModal();
   }
 
-  const PAGES = { week, library, past, retreat };
-  // 처음 열면 이번 주, 수련회 기간에는 수련회가 먼저 보입니다
-  const page = () => { const p = location.hash.slice(1).split("/")[0]; return PAGES[p] ? p : v?.retreat && v.retreat.start <= day && day <= v.retreat.end ? "retreat" : "week"; };
+  const PAGES = { home, week, library, past, retreat };
+  // 처음 열면 홈, 수련회 기간에는 수련회가 먼저 보입니다
+  const page = () => { const p = location.hash.slice(1).split("/")[0]; return PAGES[p] ? p : v?.retreat && v.retreat.start <= day && day <= v.retreat.end ? "retreat" : "home"; };
   function draw() {
     const p = page(), old = (p === "past" || p === "retreat") && picked(), t = p === "retreat" && camp(), w = old || v?.week, main = $("#main");
     document.querySelectorAll(".nav a").forEach((a) => (a.hash === "#" + p ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
-    let title = { week: "이번 주", library: "곡 라이브러리", past: "지난 셋리스트", retreat: "수련회" }[p], sub = "", list = "";
+    let title = { home: "이번 주 찬양", week: "이번 주", library: "곡 라이브러리", past: "지난 셋리스트", retreat: "수련회" }[p], sub = "", list = "";
     if (t && old) {
       title = old.name;
       sub = [korean(old.date), old.time, `인도 ${old.leader || NONE}`].filter(Boolean).join(", ");
@@ -176,13 +196,12 @@
 
   /* 연습 일정: 시트의 '연습 일정' 탭에서 오늘부터의 연습을 보여줍니다 */
   function openPlan() {
-    const near = (d) => { const n = DATA.daysBetween(day, d); return n < 0 ? "지난 연습" : n === 0 ? "오늘" : n === 1 ? "내일" : n + "일 뒤"; };
     const t = page() === "retreat" && camp(), left = t && t.practices.filter((x) => x.date >= day), plans = t ? (left.length ? left : t.practices) : v.practices;
     $("#plan").innerHTML = `<div class="th"><h2 id="pt">${t ? "수련회 " : ""}연습 일정</h2><button class="ic" data-close aria-label="닫기">${ic("x")}</button></div>
       ${plans.length ? `<ul>${plans.map((x) => `<li><h3>${dayName(x.date)}<small>${near(x.date)}</small></h3><dl><dt>시간</dt><dd>${esc(x.time || NONE)}</dd>${x.what ? "" : `<dt>장소</dt><dd>${esc(x.place || NONE)}</dd>`}</dl>${x.what?.length ? `<ul class="wh">${x.what.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}</li>`).join("")}</ul>` : '<p class="msg">예정된 연습이 없습니다</p>'}`;
     $("#plan").showModal();
   }
-  $("#plan").addEventListener("close", () => { draw(); $("#when").focus({ preventScroll: true }); });
+  $("#plan").addEventListener("close", () => { draw(); ($("[data-plan]") || $("#when")).focus({ preventScroll: true }); });
 
   /* 휴대폰 알림: 켜는 사람만 OneSignal을 불러옵니다. 알림은 Apps Script의 sendNews가 보냅니다 */
   let oneSignal;
@@ -282,7 +301,7 @@
     if (b.tagName === "A") { if (sample && /google\.com/.test(b.hostname)) { e.preventDefault(); toast("샘플이라 악보 파일이 없습니다"); } return; }
     const d = b.dataset;
     if (b.id === "retry") { $("#main").innerHTML = '<p class="msg">불러오는 중입니다</p>'; load().then(draw); }
-    else if (b.id === "when") openPlan();
+    else if (b.id === "when" || "plan" in d) openPlan();
     else if (b.id === "bell") openPush();
     else if (d.push) setPush(b);
     else if (d.copy) navigator.clipboard.writeText(d.copy === "mem" ? memberText() : setText()).then(() => toast("복사했습니다. 카톡에 붙여넣으세요."), () => toast("복사하지 못했습니다. 다시 눌러 주세요."));
