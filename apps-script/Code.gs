@@ -46,10 +46,10 @@ function setup() {
   ss.getSheetByName("셋리스트").getRange("D2:D").setDataValidation(SpreadsheetApp.newDataValidation()
     .requireValueInRange(songs, true).setAllowInvalid(false).setHelpText("새 곡은 '곡 라이브러리' 탭에 먼저 추가해 주세요.").build());
 
-  const folder = scoreFolder(), old = ss.getSheetByName("사용법");
+  const old = ss.getSheetByName("사용법");
   {
     const s = old || ss.insertSheet("사용법");
-    s.getRange(1, 1, 8, 1).setValues([["인도자가 매주 할 일"], ...GUIDE.map((g) => [g]), [""], ["문서와 악보 폴더: " + folder.getUrl()]]).setWrap(true).setFontSize(12);
+    s.getRange(1, 1, 8, 1).setValues([["인도자가 매주 할 일"], ...GUIDE.map((g) => [g]), [""], ["문서와 악보 폴더: " + planFolder().getUrl()]]).setWrap(true).setFontSize(12);
     s.getRange("A1").setFontWeight("bold").setFontSize(16);
     s.setColumnWidth(1, 760);
     if (!old) lock(s.getDataRange(), "사용법");
@@ -89,12 +89,44 @@ function lock(range, label) {
   if (p.canDomainEdit()) p.setDomainEdit(false);
 }
 
+// 전체 폴더. 이 안에 '찬양 콘티', '찬양 라이브러리', 그리고 이 시트가 있습니다
 function scoreFolder() {
   const props = PropertiesService.getScriptProperties(), id = props.getProperty("folder");
   if (id) return DriveApp.getFolderById(id);
   const folder = DriveApp.createFolder(FOLDER_NAME);
   props.setProperty("folder", folder.getId());
   return folder;
+}
+
+const planFolder = () => innerFolder("planFolder", "찬양 콘티"); // 매주 문서와 악보 PDF를 올리는 곳
+const songFolder = () => innerFolder("songFolder", "찬양 라이브러리"); // 곡마다 나눈 악보가 저장되는 곳
+
+// 전체 폴더 안의 폴더. 처음이면 같은 이름을 찾고, 없으면 만듭니다. 전체 폴더 안이라 볼 수 있는 사람도 같습니다
+function innerFolder(prop, name) {
+  const props = PropertiesService.getScriptProperties(), id = props.getProperty(prop);
+  if (id) return DriveApp.getFolderById(id);
+  const found = scoreFolder().getFoldersByName(name), folder = found.hasNext() ? found.next() : scoreFolder().createFolder(name);
+  props.setProperty(prop, folder.getId());
+  return folder;
+}
+
+// 폴더 정리: 이 시트를 전체 폴더 안에 넣고, 전체 폴더에 바로 올린 문서와 악보를 '찬양 콘티'로 옮깁니다. 파일 주소는 바뀌지 않습니다
+function tidyFolders() {
+  const props = PropertiesService.getScriptProperties(), top = scoreFolder(), plans = planFolder(), files = top.getFiles(), move = [], problems = [];
+  if (props.getProperty("tidy") !== "1") {
+    if (songFolder().getName() === "곡별 악보") songFolder().setName("찬양 라이브러리");
+    const ss = SpreadsheetApp.getActive(), sheet = DriveApp.getFileById(ss.getId()), at = sheet.getParents();
+    if (!at.hasNext() || at.next().getId() !== top.getId()) sheet.moveTo(top);
+    const help = ss.getSheetByName("사용법");
+    if (help) help.getRange(1, 1, Math.max(help.getLastRow(), 1), 1).getValues().forEach((r, i) => { if (/^문서와 악보 폴더:/.test(r[0])) help.getRange(i + 1, 1).setValue("문서와 악보 폴더: " + plans.getUrl()); });
+    props.setProperty("tidy", "1");
+  }
+  while (files.hasNext()) {
+    const f = files.next();
+    if (/(?:^|\D)\d{6}(?!\d)|^예시 문서/.test(f.getName()) && f.getId() !== SpreadsheetApp.getActive().getId()) move.push(f);
+  }
+  for (const f of move) try { f.moveTo(plans); } catch (e) { problems.push(f.getName()); }
+  if (problems.length) console.warn("옮기지 못한 파일: " + problems.join(", ")); // 옮기지 못해도 그 자리에서 읽습니다
 }
 
 function syncNow() {
@@ -106,7 +138,7 @@ function sync() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) return; // 다른 실행이 아직 끝나지 않았습니다
   const problems = [];
-  for (const step of [linkScores, importDocs, ...(otherChannel() ? [] : [makePlaylists]), sendNews, splitScores]) { // 하나에 문제가 있어도 나머지는 합니다
+  for (const step of [tidyFolders, linkScores, importDocs, ...(otherChannel() ? [] : [updatePlaylist]), sendNews, splitScores]) { // 하나에 문제가 있어도 나머지는 합니다
     try { step(); SpreadsheetApp.flush(); } catch (e) { problems.push(e.message); }
   }
   lock.releaseLock();
@@ -133,9 +165,9 @@ const same = (v) => norm(v).toLowerCase();
 
 // 폴더에서 이름에 날짜(122726)가 있는 파일. 같은 날짜가 여러 개면 가장 최근에 고친 것 하나
 function newestByDate(type) {
-  const newest = {}, files = scoreFolder().getFiles();
-  while (files.hasNext()) {
-    let f = files.next();
+  const newest = {}, all = [];
+  for (const files of [planFolder().getFiles(), scoreFolder().getFiles()]) while (files.hasNext()) all.push(files.next());
+  for (let f of all) {
     const name = f.getName(), m = name.match(/(?:^|\D)(\d{6})(?!\d)/);
     if (!m || f.isTrashed()) continue;
     try {
@@ -182,7 +214,7 @@ function linkScores() {
 
 /* ---------- 곡별 악보 ---------- */
 
-// 그 주 악보 PDF를 곡마다 나눠 '곡별 악보' 폴더에 넣고, 곡 라이브러리에 링크를 적습니다.
+// 그 주 악보 PDF를 곡마다 나눠 '찬양 라이브러리' 폴더에 넣고, 곡 라이브러리에 링크를 적습니다.
 // Apps Script의 '서비스'에 Drive API를 추가해야 작동하고, 없으면 건너뜁니다.
 // 악보나 그 주의 곡이 바뀐 날짜만 합니다. 오래 걸리면 나머지는 다음 차례에 하고, 세 번 실패하면 악보를 다시 올릴 때까지 멈춥니다.
 function splitScores() {
@@ -253,14 +285,6 @@ function matchPages(texts, titles) {
 function readPage(blob) {
   const id = Drive.Files.create({ name: blob.getName(), mimeType: "application/vnd.google-apps.document" }, blob, { ocrLanguage: "ko", fields: "id" }).id;
   try { return DocumentApp.openById(id).getBody().getText(); } finally { Drive.Files.remove(id); }
-}
-
-function songFolder() {
-  const props = PropertiesService.getScriptProperties(), id = props.getProperty("songFolder");
-  if (id) return DriveApp.getFolderById(id);
-  const folder = scoreFolder().createFolder("곡별 악보"); // 악보 폴더 안이라 볼 수 있는 사람도 같습니다
-  props.setProperty("songFolder", folder.getId());
-  return folder;
 }
 
 // 곡 라이브러리의 '악보 PDF' 칸. 더 최근 예배의 악보나 직접 넣은 파일(이름 끝에 날짜가 없음)은 바꾸지 않습니다
@@ -476,13 +500,13 @@ function savePlan(k, plan) {
 
 /* ---------- 유튜브 재생목록 ---------- */
 
-// 날짜마다 "12월 27일 주일 찬양 플리" 재생목록을 이 시트 주인의 유튜브에 만듭니다(일부 공개: 링크가 있는 사람만).
+// 유튜브 재생목록 하나를 매주 다시 씁니다(일부 공개: 링크가 있는 사람만). 주소는 늘 같고,
+// 다가오는 예배에 맞춰 제목("12월 27일 주일 찬양 플리")과 영상을 바꿉니다. 예배 다음 날 다음 주 것으로 넘어갑니다.
 // Apps Script의 '서비스'에 YouTube Data API v3를 추가해야 작동하고, 없으면 건너뜁니다.
-// 곡이나 순서, 링크가 바뀐 날짜만 같은 재생목록에 다시 채웁니다.
-function makePlaylists() {
+function updatePlaylist() {
   if (typeof YouTube === "undefined") return;
-  const props = PropertiesService.getScriptProperties(), lib = readTab("곡 라이브러리"), set = readTab("셋리스트"), weeks = {}, problems = [];
-  const video = {};
+  const props = PropertiesService.getScriptProperties(), lib = readTab("곡 라이브러리"), set = readTab("셋리스트"), weeks = {}, video = {};
+  const today = Utilities.formatDate(new Date(), TIME_ZONE, "yyyy-MM-dd");
   for (const r of lib.rows) video[same(r[lib.at("곡명")])] = (String(r[lib.at("유튜브 링크")]).match(/(?:youtu\.be\/|[?&]v=|\/(?:shorts|live|embed)\/)([\w-]{11})(?![\w-])/) || [])[1];
   let day = "";
   for (const r of set.rows) {
@@ -490,39 +514,47 @@ function makePlaylists() {
     const id = video[same(r[set.at("곡")])];
     if (day && id && !(weeks[day] = weeks[day] || []).includes(id)) weeks[day].push(id);
   }
-  for (const k of Object.keys(weeks)) {
-    const ids = weeks[k];
-    if (ids.length < 2) continue;
-    let [list, done] = (props.getProperty("list" + k) || "").split(" ");
-    if (done === ids.join(",")) continue;
-    try {
-      const old = list && playlistItems(list);
-      let kept = 0; // 앞에서부터 이미 맞게 들어 있는 영상은 그대로 두고, 나머지만 지우고 다시 넣습니다
-      if (old) {
-        while (kept < old.length && old[kept].contentDetails.videoId === ids[kept]) kept++;
-        for (const x of old.slice(kept)) { YouTube.PlaylistItems.remove(x.id); Utilities.sleep(1000); }
-      } else {
-        list = YouTube.Playlists.insert({ snippet: { title: playlistName(k) }, status: { privacyStatus: "unlisted" } }, "snippet,status").id;
-        props.setProperty("list" + k, list + " "); // 중간에 멈춰도 같은 것을 또 만들지 않도록 바로 적어 둡니다
-      }
-      let first = kept ? ids[0] : "";
-      for (const videoId of ids.slice(kept)) {
-        try {
-          addVideo(list, videoId);
-          first = first || videoId;
-        } catch (e) {
-          if (!/not ?found|notFound|forbidden/i.test(e.message)) throw e;
-          console.warn(`${k}: 재생목록에 넣을 수 없는 영상 ${videoId}`); // 지워졌거나 비공개인 영상만 빼고 계속합니다
-        }
-      }
-      if (!first) throw new Error("넣을 수 있는 영상이 없습니다.");
-      let week = readTab("주간 정보"), c = week.at("찬양 플리");
-      if (c < 0) { c = week.head.length; week.sheet.getRange(1, c + 1).setValue("찬양 플리").setFontWeight("bold"); }
-      week.sheet.getRange(weekRow(k), c + 1).setValue(`https://www.youtube.com/watch?v=${first}&list=${list}`);
-      props.setProperty("list" + k, list + " " + ids.join(","));
-    } catch (e) { problems.push(`${k} 재생목록: ${e.message}`); }
+  const k = Object.keys(weeks).filter((x) => isoDate(x) >= today && weeks[x].length > 1).sort((a, b) => isoDate(a).localeCompare(isoDate(b)))[0];
+  if (!k) return;
+  const ids = weeks[k];
+  // 적어 두는 것: 재생목록 주소, 날짜, 다 넣은 영상. 예전처럼 주마다 만든 것이 있으면 이번 주 것(없으면 가장 최근 것)을 이어서 씁니다
+  const before = Object.keys(props.getProperties()).filter((p) => /^list\d{6}$/.test(p)).sort((a, b) => isoDate(b.slice(4)).localeCompare(isoDate(a.slice(4))));
+  const first = before.includes("list" + k) ? "list" + k : before[0];
+  let [list, shown, done] = (props.getProperty("list") || (first ? props.getProperty(first).split(" ")[0] : "")).split(" ");
+  if (shown === k && done === ids.join(",")) return;
+  const old = list && playlistItems(list);
+  let kept = 0; // 앞에서부터 이미 맞게 들어 있는 영상은 그대로 두고, 나머지만 지우고 다시 넣습니다
+  if (old) {
+    if (shown !== k) {
+      YouTube.Playlists.update({ id: list, snippet: { title: playlistName(k) } }, "snippet");
+      props.setProperty("list", `${list} ${k} `);
+    }
+    while (kept < old.length && old[kept].contentDetails.videoId === ids[kept]) kept++;
+    for (const x of old.slice(kept)) { YouTube.PlaylistItems.remove(x.id); Utilities.sleep(1000); }
+  } else {
+    list = YouTube.Playlists.insert({ snippet: { title: playlistName(k) }, status: { privacyStatus: "unlisted" } }, "snippet,status").id;
+    props.setProperty("list", `${list} ${k} `); // 중간에 멈춰도 같은 것을 또 만들지 않도록 바로 적어 둡니다
   }
-  if (problems.length) throw new Error(problems.join("\n"));
+  linkPlaylist(k, list);
+  let added = kept;
+  for (const videoId of ids.slice(kept)) {
+    try { addVideo(list, videoId); added++; }
+    catch (e) {
+      if (!/not ?found|notFound|forbidden/i.test(e.message)) throw e;
+      console.warn(`${k}: 재생목록에 넣을 수 없는 영상 ${videoId}`); // 지워졌거나 비공개인 영상만 빼고 계속합니다
+    }
+  }
+  if (!added) throw new Error(`${k} 재생목록: 넣을 수 있는 영상이 없습니다.`);
+  props.setProperty("list", `${list} ${k} ${ids.join(",")}`);
+}
+
+// '주간 정보'의 이번 주 줄에 주소를 적고, 같은 재생목록을 쓰던 지난주 칸은 비웁니다
+function linkPlaylist(k, list) {
+  const row = weekRow(k), week = readTab("주간 정보");
+  let c = week.at("찬양 플리");
+  if (c < 0) { c = week.head.length; week.sheet.getRange(1, c + 1).setValue("찬양 플리").setFontWeight("bold"); }
+  week.rows.forEach((r, i) => { if (i + 2 !== row && String(r[c]).includes("list=" + list)) week.sheet.getRange(i + 2, c + 1).setValue(""); });
+  week.sheet.getRange(row, c + 1).setValue("https://www.youtube.com/playlist?list=" + list);
 }
 
 // 재생목록만 다른 계정이 만들게 합니다. 시트의 편집자인 그 계정으로 로그인해서 한 번 실행합니다.
@@ -533,7 +565,7 @@ function usePlaylistAccount() {
   lock.waitLock(120000);
   try {
     if (otherChannel() !== mine.id) {
-      const lists = Object.keys(props.getProperties()).filter((p) => /^list\d{6}$/.test(p));
+      const lists = Object.keys(props.getProperties()).filter((p) => /^list(\d{6})?$/.test(p));
       for (const p of lists) {
         const old = (YouTube.Playlists.list("snippet", { id: props.getProperty(p).split(" ")[0] }).items || [])[0];
         if (old && old.snippet.channelId === mine.id) throw new Error(`지금까지 재생목록을 만들던 계정(${mine.snippet.title})입니다. 새 계정으로 로그인해서 실행해 주세요.`);
@@ -543,7 +575,7 @@ function usePlaylistAccount() {
     }
     for (const t of ScriptApp.getProjectTriggers()) if (t.getHandlerFunction() === "playlistTurn") ScriptApp.deleteTrigger(t);
     ScriptApp.newTrigger("playlistTurn").timeBased().everyMinutes(10).create();
-    makePlaylists();
+    updatePlaylist();
   } finally { lock.releaseLock(); }
   console.log(`완료했습니다. 이제 재생목록은 '${mine.snippet.title}' 채널에 만들어집니다.`);
 }
@@ -553,7 +585,7 @@ function playlistTurn() {
   if (!lock.tryLock(1000)) return;
   try {
     const mine = myChannel();
-    if (mine && mine.id === otherChannel()) makePlaylists(); // 그 뒤에 또 다른 계정으로 바뀌었으면 아무것도 하지 않습니다
+    if (mine && mine.id === otherChannel()) updatePlaylist(); // 그 뒤에 또 다른 계정으로 바뀌었으면 아무것도 하지 않습니다
   } finally { lock.releaseLock(); }
 }
 
