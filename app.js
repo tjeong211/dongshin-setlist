@@ -35,19 +35,22 @@
   const form = (s) => (s.form.some((f) => f.note || f.times) ? `<ol class="ar" aria-label="송폼">${s.form.map((f) => `<li${chorus(f)}><b>${esc(f.name)}</b><span>${f.times ? `<i>${esc(f.times)}</i> ` : ""}${esc(f.note.replace(/x (?=\d)/g, "x\u00a0"))}</span></li>`).join("")}</ol>`
     : s.form.length ? `<ol class="fm" aria-label="송폼">${s.form.map((f) => `<li${chorus(f)}>${esc(f.text)}</li>`).join("")}</ol>` : `<p class="fm"><span>송폼 ${NONE}</span></p>`);
   const ext = (href, label, icon, cls = "") => `<a class="${cls}" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${ic(icon)}${label}</a>`;
-  const tube = (s) => (s.youtube ? ext(s.youtube, "유튜브", "play") : `<span class="none">유튜브 ${NONE}</span>`);
+  const tube = (s) => (s.youtube ? [s.youtube, ...(s.more || [])].map((u, i) => ext(u, "유튜브" + (i ? " " + (i + 1) : ""), "play")).join("") : `<span class="none">유튜브 ${NONE}</span>`);
   function pdfButtons(w) {
+    if (w.retreat && !w.pdf && !w.pdfProblem && w.items.some((x) => x.pdf)) return ""; // 곡마다 악보 버튼이 있습니다
     if (!w.pdf) return `<div class="bt pdf"><span class="none">${w.pdfProblem ? "악보 링크 확인 필요" : w.date < day ? "악보 없음" : "악보 준비 중"}</span></div>`;
     return `<div class="bt pdf">${embed ? `<button class="p" data-view>${ic("doc")}악보 보기</button>` : ext(w.pdf.view, "악보 보기", "doc", "p")}${ext(w.pdf.download, "다운로드", "down")}</div>`;
   }
 
   /* 카톡에 붙여넣을 글: 팀에서 쓰던 모양 그대로 */
-  // 화면에 펼친 예배: 이번 주, 또는 지난 셋리스트에서 고른 날(#past/2026-12-20)
-  const picked = () => v?.past.find((s) => location.hash === "#past/" + s.date);
+  // 화면에 펼친 예배: 이번 주, 지난 셋리스트에서 고른 날(#past/2026-12-20), 수련회에서 고른 예배(#retreat/2026-09-04/3)
+  const camp = () => { const start = location.hash.split("/")[1]; return start ? v?.retreats.find((t) => t.start === start) : v?.retreat; };
+  const meeting = () => { const m = page() === "retreat" && location.hash.match(/\/(\d+)$/), s = m && camp()?.services[m[1]]; return s && s.items.some((x) => x.title) ? s : null; };
+  const picked = () => v?.past.find((s) => location.hash === "#past/" + s.date) || meeting();
   const shown = () => picked() || v.week;
   const songs = () => shown().items.filter((x) => x.title);
   const mmddyy = () => shown().date.slice(5, 7) + shown().date.slice(8) + shown().date.slice(2, 4);
-  const memberTitle = () => `🎸${mmddyy()}Member🎸`;
+  const memberTitle = () => `🎸${shown().retreat ? shown().name + " " : mmddyy()}Member🎸`;
   const memberText = () => [memberTitle(), ...shown().members.map(([p, n]) => `${p}: ${n}`)].join("\n");
   // 시트에 적힌 재생목록을 씁니다. 아직 없으면 그 주의 영상을 주소로만 묶은 임시 재생목록을 씁니다(유튜브에 이름이 안 나옵니다)
   const dayName = (d) => `${korean(d)} ${DATA.weekday(d) === "일" ? "주일" : DATA.weekday(d) + "요일"}`;
@@ -63,7 +66,7 @@
     const line = "——————————————————", ab = Object.entries(CONFIG.abbreviations || {}), name = (x) => `${x.title}(${x.key || NONE})`;
     const body = shown().items.map((x) => x.part || [name(x), ...x.form.map((f) => f.text), ...(x.memo ? [`* ${x.memo}`] : [])].join("\n")).join("\n\n");
     const ref = songs().map((x, i) => `${i + 1}. ${name(x)}${x.youtube ? "\n" + x.youtube : ""}`).join("\n");
-    return [mmddyy(), "", body, line, ...(ab.length ? [...ab.map(([a, b]) => `${a}: ${b}`), line] : []), "Reference", ref, ...(playlist() ? ["", "찬양 플리", playlist()] : []), ...(shown().pdf ? ["", "악보 PDF", shown().pdf.view] : [])].join("\n");
+    return [shown().retreat ? `${shown().name} (${korean(shown().date)})` : mmddyy(), "", body, line, ...(ab.length ? [...ab.map(([a, b]) => `${a}: ${b}`), line] : []), "Reference", ref, ...(playlist() ? ["", "찬양 플리", playlist()] : []), ...(shown().pdf ? ["", "악보 PDF", shown().pdf.view] : [])].join("\n");
   }
 
   /* 화면 1: 이번 주 */
@@ -75,16 +78,17 @@
     const s = items[cur];
     const rows = shown().items.map((x) => { if (x.part) return `<li class="part">${esc(x.part)}</li>`; const i = n++; return `<li><button class="o" data-go="${i}" ${i === cur ? 'aria-current="true"' : ""}>${keyBox(x.key, color(i))}<span><b>${i + 1}. ${esc(x.title)}</b>${x.memo ? `<small>${esc(x.memo)}</small>` : ""}</span><span class="n">${esc(x.bpm || NONE)}<small>BPM</small></span></button></li>`; }).join("");
     const mem = shown().members, ab = Object.entries(CONFIG.abbreviations || {});
-    return `<div class="wk">${pdfButtons(shown())}<section class="now" aria-label="고른 곡"><div class="cov ${color(cur)}"><h2>${esc(s.title)}</h2><div class="hero"><div class="k${long(s.key || NONE)}">${esc(s.key || NONE)}</div>${CONFIG.saveUrl ? `<button class="b" data-bpm aria-label="BPM ${esc(s.bpm || NONE)}, 고치기">` : `<div class="b">`}${esc(s.bpm || NONE)}<small>BPM, 박자 ${esc(s.meter || NONE)}</small>${CONFIG.saveUrl ? "</button>" : "</div>"}</div></div>${s.memo ? `<p class="memo">${esc(s.memo)}</p>` : ""}<div class="bt"><button data-form aria-expanded="${formOpen}">${ic("open")}송폼 ${formOpen ? "접기" : "보기"}</button>${tube(s)}</div>${formOpen ? form(s) : ""}</section>
+    return `<div class="wk">${pdfButtons(shown())}<section class="now" aria-label="고른 곡"><div class="cov ${color(cur)}"><h2>${esc(s.title)}</h2><div class="hero"><div class="k${long(s.key || NONE)}">${esc(s.key || NONE)}</div>${CONFIG.saveUrl ? `<button class="b" data-bpm aria-label="BPM ${esc(s.bpm || NONE)}, 고치기">` : `<div class="b">`}${esc(s.bpm || NONE)}<small>BPM, 박자 ${esc(s.meter || NONE)}</small>${CONFIG.saveUrl ? "</button>" : "</div>"}</div></div>${s.memo ? `<p class="memo">${esc(s.memo)}</p>` : ""}<div class="bt"><button data-form aria-expanded="${formOpen}">${ic("open")}송폼 ${formOpen ? "접기" : "보기"}</button>${shown().retreat && s.pdf ? ext(s.pdf.view, "악보", "doc") : ""}${tube(s)}</div>${formOpen ? form(s) : ""}</section>
       <div class="col"><section class="side"><div class="sh"><h2>예배 순서</h2><button data-copy="set">카톡용 복사</button></div><ol>${rows}</ol></section>${mem?.length ? `<section class="side"><div class="sh"><h2>${esc(memberTitle())}</h2><button data-copy="mem">복사</button></div><dl>${mem.map(([p, names]) => `<div><dt>${esc(p)}</dt><dd>${names.split(/\s*,\s*/).map((n, i, all) => `<span>${esc(n)}${i < all.length - 1 ? "," : ""}</span>`).join(" ")}</dd></div>`).join("")}</dl></section>` : ""}${ab.length ? `<details class="side ab"><summary>송폼 약어 보기${ic("open")}</summary><dl>${ab.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join("")}</dl></details>` : ""}</div></div>`;
   }
 
   /* 화면 2: 곡 라이브러리 */
   const plain = (s) => s.toLowerCase().replace(/\s/g, "");
+  const card = (s, info) => `<details data-title="${esc(s.title)}"><summary>${keyBox(s.key)}<span><b>${esc(s.title)}</b>${info}</span><span class="n">${esc(s.bpm || NONE)}<small>BPM</small></span>${ic("open")}</summary><div class="more"><small>박자 ${esc(s.meter || NONE)}</small>${form(s)}${s.pdf ? `<div class="bt">${ext(s.pdf.view, "악보 보기", "doc", "p")}${ext(s.pdf.download, "다운로드", "down")}</div>` : ""}<div class="bt">${tube(s)}</div></div></details>`;
   function songList() {
     const hit = v.songs.filter((s) => plain(s.title + "\n" + s.artist).includes(plain(query)));
     if (!hit.length) return `<div class="msg">${query ? `'${esc(query)}'에 맞는 곡이 없습니다<small>곡명이나 아티스트 일부만 입력해 보세요.</small>` : "아직 등록된 곡이 없습니다"}</div>`;
-    return `<p class="cnt">${hit.length}곡</p><div class="lib">${hit.map((s) => `<details data-title="${esc(s.title)}"><summary>${keyBox(s.key)}<span><b>${esc(s.title)}</b><small>${esc(s.artist || "아티스트 " + NONE)}</small><small>${s.last ? `마지막 ${s.last.slice(0, 4) === day.slice(0, 4) ? "" : s.last.slice(0, 4) + "년 "}${korean(s.last)}` : "부른 기록 없음"}</small></span><span class="n">${esc(s.bpm || NONE)}<small>BPM</small></span>${ic("open")}</summary><div class="more"><small>박자 ${esc(s.meter || NONE)}</small>${form(s)}${s.pdf ? `<div class="bt">${ext(s.pdf.view, "악보 보기", "doc", "p")}${ext(s.pdf.download, "다운로드", "down")}</div>` : ""}<div class="bt">${tube(s)}</div></div></details>`).join("")}</div>`;
+    return `<p class="cnt">${hit.length}곡</p><div class="lib">${hit.map((s) => card(s, `<small>${esc(s.artist || "아티스트 " + NONE)}</small><small>${s.last ? `마지막 ${s.last.slice(0, 4) === day.slice(0, 4) ? "" : s.last.slice(0, 4) + "년 "}${korean(s.last)}` : "부른 기록 없음"}</small>`)).join("")}</div>`;
   }
   const library = () => `<label class="find">${ic("find")}<input id="q" type="search" placeholder="곡명, 아티스트 검색" aria-label="곡 검색" autocomplete="off" value="${esc(query)}"></label><div id="hits">${songList()}</div>`;
 
@@ -101,6 +105,25 @@
     return `<div class="chips" role="group" aria-label="달 고르기">${["", ...open].map((m) => `<button data-month="${m}" aria-pressed="${m === month}">${m ? label(m) : "모든 셋리스트"}</button>`).join("")}${more}</div>${(month ? [month] : open).map((m) => `<section class="pg"><h2>${m.slice(0, 4)}년 ${+m.slice(5)}월</h2><ul>${v.past.filter((s) => s.date.startsWith(m)).map((s) => `<li class="set"><h3>${korean(s.date)} (${DATA.weekday(s.date)})<span>인도 ${esc(s.leader || NONE)}</span></h3><ol>${s.items.filter((x) => x.title).map((x) => `<li>${keyBox(x.key)}${esc(x.title)}</li>`).join("")}</ol><a class="see" href="#past/${s.date}" aria-label="${korean(s.date)} 자세히 보기">자세히 보기${ic("r")}</a></li>`).join("")}</ul></section>`).join("")}`;
   }
 
+  /* 화면 4: 수련회 */
+  let campDay = "", allSongs = false;
+  function retreat() {
+    const t = camp();
+    if (!t) return '<div class="msg">수련회 콘티가 아직 없습니다<small>인도자가 수련회 콘티 폴더에 문서를 올리면 여기에 보입니다.</small></div>';
+    const days = [...new Set(t.services.map((s) => s.date))], others = v.retreats.filter((x) => x !== t).reverse(), n = (s) => s.items.filter((x) => x.title).length;
+    const open = days.includes(campDay) ? campDay : t.next?.date || days[0];
+    const list = allSongs ? campSongs(t) : `<ul class="mt">${t.services.map((s, i) => (s.date !== open ? "" : `<li><a href="#retreat/${t.start}/${i}" ${n(s) ? "" : 'aria-disabled="true"'}${s === t.next ? ' class="next"' : ""}><span>${s === t.next ? "<i>다음 예배</i>" : ""}<b>${esc(s.name)}</b><small>${[s.time, s.leader && "인도 " + s.leader].filter(Boolean).map(esc).join(", ")}</small></span><span class="n">${n(s) ? `${n(s)}<small>곡</small>` : "<small>준비 중</small>"}</span>${ic("r")}</a></li>`)).join("")}</ul>`;
+    return `<div class="chips" role="group" aria-label="날짜 고르기">${days.map((d) => `<button data-day="${d}" aria-pressed="${!allSongs && d === open}">${dayLabel(d)}<small>${+d.slice(5, 7)}/${+d.slice(8)}</small></button>`).join("")}<button data-day="all" aria-pressed="${allSongs}">전체 곡</button></div>${list}${others.length ? `<section class="pg"><h2>다른 수련회</h2><ul class="mt">${others.map((x) => `<li><a href="#retreat/${x.start}"><span><b>${esc(x.name)}</b><small>${x.start.slice(0, 4)}년 ${span(x)}</small></span>${ic("r")}</a></li>`).join("")}</ul></section>` : ""}`;
+  }
+  const dayLabel = (d) => (DATA.weekday(d) === "일" ? "주일" : DATA.weekday(d));
+  const span = (t) => (t.start === t.end ? korean(t.start) : `${korean(t.start)} - ${t.start.slice(5, 7) === t.end.slice(5, 7) ? +t.end.slice(8) + "일" : korean(t.end)}`);
+  // 여러 예배에서 부르는 곡도 한 번만 보여줍니다
+  function campSongs(t) {
+    const all = new Map();
+    t.services.forEach((s) => s.items.forEach((x) => { if (x.title) all.has(x.title) ? all.get(x.title).at.push([s, x]) : all.set(x.title, { ...x, at: [[s, x]] }); }));
+    return `<p class="cnt">${all.size}곡</p><div class="lib">${[...all.values()].map((x) => card({ ...x, form: x.form.length ? x.form : x.at.map((a) => a[1].form).find((f) => f.length) || [] }, `<small>${x.at.map(([s, y]) => esc(s.name + (y.key !== x.key ? ` (${y.key})` : ""))).join(", ")}</small>`)).join("")}</div>`;
+  }
+
   /* 악보 화면: sheetMusicMode가 "embed"일 때만 씁니다 */
   function openViewer() {
     const { pdf, date } = shown();
@@ -108,13 +131,22 @@
     $("#viewer").showModal();
   }
 
-  const PAGES = { week, library, past };
-  const page = () => (PAGES[location.hash.slice(1).split("/")[0]] ? location.hash.slice(1).split("/")[0] : "week");
+  const PAGES = { week, library, past, retreat };
+  // 처음 열면 이번 주, 수련회 기간에는 수련회가 먼저 보입니다
+  const page = () => { const p = location.hash.slice(1).split("/")[0]; return PAGES[p] ? p : v?.retreat && v.retreat.start <= day && day <= v.retreat.end ? "retreat" : "week"; };
   function draw() {
-    const p = page(), old = p === "past" && picked(), w = old || v?.week, main = $("#main");
+    const p = page(), old = (p === "past" || p === "retreat") && picked(), t = p === "retreat" && camp(), w = old || v?.week, main = $("#main");
     document.querySelectorAll(".nav a").forEach((a) => (a.hash === "#" + p ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
-    let title = { week: "이번 주", library: "곡 라이브러리", past: "지난 셋리스트" }[p], sub = "", list = "";
-    if ((p === "week" || old) && w) {
+    let title = { week: "이번 주", library: "곡 라이브러리", past: "지난 셋리스트", retreat: "수련회" }[p], sub = "", list = "";
+    if (t && old) {
+      title = old.name;
+      sub = [korean(old.date), old.time, `인도 ${old.leader || NONE}`].filter(Boolean).join(", ");
+    } else if (t) {
+      const left = DATA.daysBetween(day, t.start);
+      title = t.name;
+      sub = `${span(t)}, ${left > 0 ? left + "일 뒤" : day <= t.end ? "진행 중" : "지난 수련회"}`;
+      list = t.playlist;
+    } else if ((p === "week" || old) && w) {
       const left = DATA.daysBetween(day, w.date), time = DATA.service(w.date)?.time;
       title = dayName(w.date);
       sub = `${left < 0 ? "지난 예배" : left === 0 ? "오늘" : left === 1 ? "내일" : left + "일 뒤"}${time ? ", " + time : ""}, 인도 ${w.leader || NONE}`;
@@ -122,10 +154,10 @@
     }
     $("#title").textContent = title; $("#sub").textContent = sub;
     const a = $("#list");
-    a.hidden = !list; a.href = list || "#"; a.innerHTML = `${ic("play")}${esc(title)} 찬양 플리`;
-    $("#when").hidden = p !== "week" || !v; $("#when").innerHTML = `${ic("cal")}연습 일정`;
+    a.hidden = !list; a.href = list || "#"; a.innerHTML = `${ic("play")}${t ? "수련회" : esc(title)} 찬양 플리`;
+    $("#when").hidden = !v || !(p === "week" || (t && !old && t.practices.length)); $("#when").innerHTML = `${ic("cal")}연습 일정`;
     document.title = `${title} | ${CONFIG.teamName}`;
-    main.innerHTML = v ? (old ? `<a class="back" href="#past">${ic("l")}지난 셋리스트</a>${week()}` : PAGES[p]()) : `<div class="msg">셋리스트를 불러오지 못했습니다<small>${esc(error)}</small><button id="retry">다시 불러오기</button></div>`;
+    main.innerHTML = v ? (old ? `<a class="back" href="${t ? "#retreat/" + t.start : "#past"}">${ic("l")}${t ? esc(t.name) : "지난 셋리스트"}</a>${week()}` : PAGES[p]()) : `<div class="msg">셋리스트를 불러오지 못했습니다<small>${esc(error)}</small><button id="retry">다시 불러오기</button></div>`;
     const note = $("#notice");
     note.textContent = v && error ? `새 내용을 불러오지 못해 전에 읽은 셋리스트를 보여줍니다. ${error}` : sample && v ? "샘플 데이터입니다" : "";
     note.hidden = !note.textContent;
@@ -144,9 +176,10 @@
 
   /* 연습 일정: 시트의 '연습 일정' 탭에서 오늘부터의 연습을 보여줍니다 */
   function openPlan() {
-    const near = (d) => { const n = DATA.daysBetween(day, d); return n === 0 ? "오늘" : n === 1 ? "내일" : n + "일 뒤"; };
-    $("#plan").innerHTML = `<div class="th"><h2 id="pt">연습 일정</h2><button class="ic" data-close aria-label="닫기">${ic("x")}</button></div>
-      ${v.practices.length ? `<ul>${v.practices.map((x) => `<li><h3>${dayName(x.date)}<small>${near(x.date)}</small></h3><dl><dt>시간</dt><dd>${esc(x.time || NONE)}</dd><dt>장소</dt><dd>${esc(x.place || NONE)}</dd></dl></li>`).join("")}</ul>` : '<p class="msg">예정된 연습이 없습니다</p>'}`;
+    const near = (d) => { const n = DATA.daysBetween(day, d); return n < 0 ? "지난 연습" : n === 0 ? "오늘" : n === 1 ? "내일" : n + "일 뒤"; };
+    const t = page() === "retreat" && camp(), left = t && t.practices.filter((x) => x.date >= day), plans = t ? (left.length ? left : t.practices) : v.practices;
+    $("#plan").innerHTML = `<div class="th"><h2 id="pt">${t ? "수련회 " : ""}연습 일정</h2><button class="ic" data-close aria-label="닫기">${ic("x")}</button></div>
+      ${plans.length ? `<ul>${plans.map((x) => `<li><h3>${dayName(x.date)}<small>${near(x.date)}</small></h3><dl><dt>시간</dt><dd>${esc(x.time || NONE)}</dd>${x.what ? "" : `<dt>장소</dt><dd>${esc(x.place || NONE)}</dd>`}</dl>${x.what?.length ? `<ul class="wh">${x.what.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}</li>`).join("")}</ul>` : '<p class="msg">예정된 연습이 없습니다</p>'}`;
     $("#plan").showModal();
   }
   $("#plan").addEventListener("close", () => { draw(); $("#when").focus({ preventScroll: true }); });
@@ -230,7 +263,7 @@
     button.disabled = false; button.textContent = "저장";
     if (answer.ok) {
       store.set("password", input.value);
-      for (const x of [...data.songs, ...data.sets.flatMap((s) => s.items)]) if (x.title === title) x.bpm = bpm;
+      for (const x of [...data.songs, ...data.sets.flatMap((s) => s.items), ...data.retreats.flatMap((t) => t.services.flatMap((s) => s.items))]) if (x.title === title) x.bpm = bpm;
       refresh(); box.close(); toast(`${title} BPM을 ${bpm}으로 저장했습니다.`);
     } else {
       say.textContent = answer.error;
@@ -245,6 +278,7 @@
 
   document.addEventListener("click", (e) => {
     const b = e.target.closest("button,a"); if (!b) return;
+    if (b.getAttribute("aria-disabled")) { e.preventDefault(); toast("이 예배의 곡이 아직 없습니다"); return; }
     if (b.tagName === "A") { if (sample && /google\.com/.test(b.hostname)) { e.preventDefault(); toast("샘플이라 악보 파일이 없습니다"); } return; }
     const d = b.dataset;
     if (b.id === "retry") { $("#main").innerHTML = '<p class="msg">불러오는 중입니다</p>'; load().then(draw); }
@@ -259,6 +293,7 @@
     else if ("bpm" in d) openTempo();
     else if (d.step) setTempo(tempo + +d.step);
     else if ("month" in d) { month = d.month; draw(); $(`[data-month="${month}"]`)?.focus({ preventScroll: true }); }
+    else if (d.day) { allSongs = d.day === "all"; if (!allSongs) campDay = d.day; draw(); $(`[data-day="${d.day}"]`)?.focus({ preventScroll: true }); }
     else if ("old" in d) { showOld = !showOld; draw(); $("[data-old]")?.focus({ preventScroll: true }); }
   });
   $("#viewer").addEventListener("close", () => { $("#viewer").innerHTML = ""; draw(); $("[data-view]")?.focus(); });

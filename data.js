@@ -6,7 +6,7 @@
     setlist: ["날짜", "인도자", "순서", "곡", "이번 주 키", "이번 주 송폼", "메모"],
     library: ["곡명", "아티스트", "기본 키", "BPM", "박자", "송폼", "유튜브 링크"],
   };
-  const TAB = { setlist: "셋리스트", library: "곡 라이브러리", weekly: "주간 정보", practice: "연습 일정" };
+  const TAB = { setlist: "셋리스트", library: "곡 라이브러리", weekly: "주간 정보", practice: "연습 일정", retreatSongs: "수련회 콘티", retreatInfo: "수련회 예배", retreatPractice: "수련회 연습" };
   const norm = (s) => String(s ?? "").normalize("NFC").replace(/\s+/g, " ").trim();
 
   // 날짜는 모두 "2026-12-27" 모양의 글자로 다룹니다.
@@ -99,7 +99,46 @@
       set.members = names.map((h, i) => [h, i === at || i === pdf || i === mix ? "" : norm(r[i])]).filter(([h, n]) => h && n);
       Object.assign(set, parsePdf(r[pdf]), { playlist: mix < 0 ? "" : youtube(r[mix]) });
     }
-    return { songs: songs.sort((a, b) => a.title.localeCompare(b.title, "ko")), sets: list, practices: practices(raw.practice) };
+    return { songs: songs.sort((a, b) => a.title.localeCompare(b.title, "ko")), sets: list, practices: practices(raw.practice), retreats: retreats(raw, byName) };
+  }
+
+  // 수련회 탭 세 개: 예배마다 한 줄, 곡마다 한 줄, 연습마다 한 줄. 탭이 없으면 구글이 첫 번째 탭을 대신 보내므로 제목 줄을 확인합니다
+  function retreats(raw, byName) {
+    const read = (rows = []) => { const h = (rows[0] || []).map(norm); return h.includes("수련회") && h.includes("날짜") ? rows.slice(1).map((r) => Object.fromEntries(h.map((n, i) => [n, r[i] ?? ""]))) : []; };
+    const all = new Map(), services = new Map(), NOT = ["날짜", "수련회", "예배", "시간", "인도자", "악보 PDF", "찬양 플리", ""];
+    const id = (r) => [norm(r["수련회"]), toDate(r["날짜"]), norm(r["예배"])].join("|");
+    for (const r of read(raw.retreatInfo)) {
+      const name = norm(r["수련회"]), date = toDate(r["날짜"]);
+      if (!name || !date) continue;
+      if (!all.has(name)) all.set(name, { name, services: [], practices: [], playlist: "" });
+      const t = all.get(name), s = { retreat: true, date, name: norm(r["예배"]), time: norm(r["시간"]), leader: norm(r["인도자"]), items: [], playlist: "", ...parsePdf(r["악보 PDF"]),
+        members: Object.entries(r).map(([h, v]) => [h, norm(v)]).filter(([h, v]) => v && !NOT.includes(h)) };
+      t.playlist ||= youtube(r["찬양 플리"]);
+      t.services.push(s); services.set(id(r), s);
+    }
+    read(raw.retreatSongs).forEach((r, row) => {
+      const s = services.get(id(r)), title = norm(r["곡"]), memo = norm(r["메모"]), order = parseFloat(r["순서"]) || Infinity;
+      if (!s || (!title && !memo)) return;
+      if (!title) { s.items.push({ part: memo, order, row }); return; }
+      const lib = byName.get(title) || { title, artist: "", key: "", bpm: "", meter: "", form: [], youtube: "" }, key = norm(r["키"]) || lib.key;
+      const links = String(r["유튜브"] || "").split(/\s+/).map(youtube).filter(Boolean);
+      s.items.push({ ...lib, key, form: parseForm(r["송폼"]), memo, order, row, youtube: links[0] || lib.youtube, more: links.slice(1), pdf: parsePdf(r["악보 PDF"]).pdf || (key === lib.key ? lib.pdf : null) });
+    });
+    for (const r of read(raw.retreatPractice)) if (all.has(norm(r["수련회"])) && toDate(r["날짜"])) all.get(norm(r["수련회"])).practices.push({ date: toDate(r["날짜"]), time: norm(r["시간"]), what: String(r["내용"] || "").split(/\r?\n/).map(norm).filter(Boolean) });
+    for (const t of all.values()) {
+      for (const s of t.services) s.items.sort((a, b) => (a.order === b.order ? a.row - b.row : a.order - b.order));
+      t.practices.sort((a, b) => a.date.localeCompare(b.date));
+      const days = t.services.map((s) => s.date).sort();
+      t.start = days[0]; t.end = days[days.length - 1];
+    }
+    return [...all.values()].sort((a, b) => a.start.localeCompare(b.start));
+  }
+
+  // 예배가 끝나는 시각(분). 시간이 적혀 있으면 시작 두 시간 뒤, 없으면 이름으로 어림합니다
+  function endOf(s) {
+    const m = s.time.match(/(오전|오후)\s*(\d{1,2}):(\d{2})/);
+    if (m) return ((+m[2] % 12) + (m[1] === "오후" ? 12 : 0)) * 60 + +m[3] + 120;
+    return /새벽/.test(s.name) ? 480 : /아침|오전/.test(s.name) ? 720 : /오후|점심/.test(s.name) ? 1020 : 1440;
   }
 
   // 연습 일정 탭: 날짜, 시간, 장소. 이 탭이 없으면 구글이 첫 번째 탭을 대신 보내므로 제목 줄을 확인합니다.
@@ -110,11 +149,15 @@
   }
 
   // 오늘 날짜에 따라 달라지는 것: 이번 주, 지난 기록, 마지막으로 부른 날짜
-  function view(data, now) {
+  const minutes = (d = new Date()) => { const [h, m] = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d).split(":"); return +h * 60 + +m; };
+  function view(data, now, clock = minutes()) {
     const past = data.sets.filter((s) => s.date < now && s.items.some((i) => i.title)).reverse();
     const last = new Map();
     for (const s of data.sets) if (s.date <= now) for (const i of s.items) if (i.title) last.set(i.title, s.date);
-    return { week: data.sets.find((s) => s.date >= now && s.items.some((i) => i.title)) || null, past, practices: data.practices.filter((x) => x.date >= now), songs: data.songs.map((s) => ({ ...s, last: last.get(s.title) || "" })) };
+    for (const t of data.retreats) for (const s of t.services) if (s.date <= now) for (const i of s.items) if (i.title && s.date > (last.get(i.title) || "")) last.set(i.title, s.date);
+    // 수련회: 다가오는 것이나 지금 하는 것을 먼저, 없으면 가장 최근 것
+    const list = data.retreats.map((t) => ({ ...t, next: t.services.find((s) => s.date > now || (s.date === now && endOf(s) > clock)) || null })), retreat = list.find((t) => t.end >= now) || list[list.length - 1] || null;
+    return { retreat, retreats: list, week: data.sets.find((s) => s.date >= now && s.items.some((i) => i.title)) || null, past, practices: data.practices.filter((x) => x.date >= now), songs: data.songs.map((s) => ({ ...s, last: last.get(s.title) || "" })) };
   }
 
   const service = (date) => (CONFIG.services || []).filter((s) => s.day === weekday(date) && (s.from || "") <= date).sort((a, b) => (a.from || "").localeCompare(b.from || "")).pop();
@@ -138,9 +181,9 @@
 
   async function load() {
     if (!CONFIG.sheetId?.trim()) return build(SAMPLE(nextSunday(today())));
-    const [setlist, library, weekly, practice] = await Promise.all([readTab("setlist"), readTab("library"), readTab("weekly").catch(() => []), readTab("practice").catch(() => [])]);
+    const [setlist, library, weekly, practice, retreatSongs, retreatInfo, retreatPractice] = await Promise.all([readTab("setlist"), readTab("library"), readTab("weekly").catch(() => []), readTab("practice").catch(() => []), ...["retreatSongs", "retreatInfo", "retreatPractice"].map((k) => readTab(k).catch(() => []))]);
     // 주간 정보 탭이 없으면 구글이 첫 번째 탭을 대신 보내므로 걸러냅니다.
-    return build({ setlist, library, weekly: weekly[0]?.map(norm).includes("곡") ? [] : weekly, practice });
+    return build({ setlist, library, weekly: weekly[0]?.map(norm).includes("곡") ? [] : weekly, practice, retreatSongs, retreatInfo, retreatPractice });
   }
   const nextSunday = (d) => addDays(d, (7 - utc(d).getUTCDay()) % 7);
 

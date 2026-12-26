@@ -11,6 +11,13 @@ const TABS = {
   "주간 정보": [["날짜", 110], ["악보 PDF", 260], ["드럼", 110], ["피아노", 110], ["세컨", 110], ["일렉", 110], ["베이스", 110], ["보컬", 320]],
   "연습 일정": [["날짜", 110], ["시간", 160], ["장소", 260]],
 };
+// 수련회 탭. 첫 수련회 문서를 가져올 때 만들어집니다
+const RETREAT_TABS = {
+  "수련회 콘티": [["날짜", 110], ["수련회", 200], ["예배", 120], ["순서", 60], ["곡", 220], ["키", 80], ["송폼", 340], ["메모", 220], ["유튜브", 260], ["악보 PDF", 260]],
+  "수련회 예배": [["날짜", 110], ["수련회", 200], ["예배", 120], ["시간", 110], ["인도자", 110], ["악보 PDF", 260], ["찬양 플리", 260], ["드럼", 110], ["피아노", 110], ["세컨", 110], ["일렉", 110], ["베이스", 110], ["보컬", 320]],
+  "수련회 연습": [["날짜", 110], ["수련회", 200], ["시간", 220], ["내용", 400]],
+};
+const BEGAN = Date.now(); // 한 번에 6분까지만 실행되므로, 오래 걸리는 일은 다음 번으로 넘깁니다
 const PAGE_URL = "https://tjeong211.github.io/dongshin-setlist/"; // 알림을 누르면 열리는 주소
 const PUSH_APP = "6c91d7a3-5117-44af-97ce-f4f517a5d685"; // OneSignal App ID. config.js의 pushAppId와 같은 글자. 비워 두면 알림을 보내지 않습니다
 const NOT_MEMBER = ["날짜", "악보 PDF", "찬양 플리"]; // '주간 정보'에서 멤버가 아닌 칸
@@ -67,7 +74,7 @@ function setup() {
 
 function makeTab(ss, name) {
   if (ss.getSheetByName(name)) return false;
-  const s = ss.insertSheet(name), cols = TABS[name], rows = s.getMaxRows();
+  const s = ss.insertSheet(name), cols = TABS[name] || RETREAT_TABS[name], rows = s.getMaxRows();
   // 4/4가 날짜로 바뀌지 않도록 모두 글자로 두고, 날짜 칸만 날짜로 둡니다
   s.getRange(1, 1, rows, cols.length).setNumberFormat("@").setVerticalAlignment("top").setWrap(true);
   if (cols[0][0] === "날짜") {
@@ -100,6 +107,8 @@ function scoreFolder() {
 
 const planFolder = () => innerFolder("planFolder", "찬양 콘티"); // 매주 문서와 악보 PDF를 올리는 곳
 const songFolder = () => innerFolder("songFolder", "찬양 라이브러리"); // 곡마다 나눈 악보가 저장되는 곳
+
+const retreatFolder = () => innerFolder("retreatFolder", "수련회 콘티"); // 수련회 문서와 악보 PDF를 올리는 곳
 
 // 전체 폴더 안의 폴더. 처음이면 같은 이름을 찾고, 없으면 만듭니다. 전체 폴더 안이라 볼 수 있는 사람도 같습니다
 function innerFolder(prop, name) {
@@ -138,7 +147,7 @@ function sync() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) return; // 다른 실행이 아직 끝나지 않았습니다
   const problems = [];
-  for (const step of [tidyFolders, linkScores, importDocs, ...(otherChannel() ? [] : [updatePlaylist]), sendNews, splitScores]) { // 하나에 문제가 있어도 나머지는 합니다
+  for (const step of [tidyFolders, linkScores, importDocs, importRetreats, sendNews, ...(otherChannel() ? [] : [updatePlaylist]), splitScores, splitRetreats]) { // 하나에 문제가 있어도 나머지는 합니다
     try { step(); SpreadsheetApp.flush(); } catch (e) { problems.push(e.message); }
   }
   lock.releaseLock();
@@ -219,43 +228,57 @@ function linkScores() {
 // 악보나 그 주의 곡이 바뀐 날짜만 합니다. 오래 걸리면 나머지는 다음 차례에 하고, 세 번 실패하면 악보를 다시 올릴 때까지 멈춥니다.
 function splitScores() {
   if (typeof Drive === "undefined") return;
-  const props = PropertiesService.getScriptProperties(), pdfs = newestByDate("application/pdf"), set = readTab("셋리스트"), weeks = {}, problems = [], start = Date.now();
+  const props = PropertiesService.getScriptProperties(), pdfs = newestByDate("application/pdf"), set = readTab("셋리스트"), weeks = {}, problems = [];
   let day = "";
   for (const r of set.rows) {
     day = r[set.at("날짜")] === "" ? day : dateKey(r[set.at("날짜")]);
     const title = norm(r[set.at("곡")]);
     if (day && title && !(weeks[day] = weeks[day] || []).some((x) => x.title === title)) weeks[day].push({ title, key: norm(r[set.at("이번 주 키")]) });
   }
-  for (const k of Object.keys(pdfs).filter((x) => weeks[x]).sort((a, b) => isoDate(b).localeCompare(isoDate(a)))) {
-    if (Date.now() - start > 90000) break;
-    const stamp = ["v2", pdfs[k].getId(), pdfs[k].getLastUpdated().getTime(), ...weeks[k].map((x) => x.title)].join(" ");
-    const [old, tries] = (props.getProperty("split" + k) || "").split("\n"), turn = old === stamp ? tries : "0";
-    if (turn === "ok" || +turn >= 3) continue;
-    props.setProperty("split" + k, `${stamp}\n${+turn + 1}`);
-    try {
-      const missing = splitScore(k, pdfs[k], weeks[k]);
-      props.setProperty("split" + k, stamp + "\nok");
-      if (missing.length) problems.push(`${k} 악보에서 제목을 찾지 못한 곡: ${missing.join(", ")}`);
-    } catch (e) { problems.push(`${k} 곡별 악보: ${e.message}`); }
-  }
+  for (const k of Object.keys(pdfs).filter((x) => weeks[x]).sort((a, b) => isoDate(b).localeCompare(isoDate(a)))) problems.push(...splitOnce("split" + k, k, pdfs[k], weeks[k], linkSong));
   if (problems.length) throw new Error(problems.join("\n"));
 }
 
-function splitScore(k, file, songs) {
-  const lib = pdfLib(), pdf = now(lib.PDFDocument.load(new Uint8Array(file.getBlob().getBytes()), { updateMetadata: false })), count = pdf.getPageCount();
-  if (count > 40) throw new Error(`${k} 악보가 40쪽을 넘어 곡별로 나누지 못했습니다.`);
+// 파일이나 곡이 바뀌었을 때만 나눕니다. 세 번 실패하면 다시 올릴 때까지 멈춥니다
+function splitOnce(prop, k, file, songs, link) {
+  if (Date.now() - BEGAN > 150000) return [];
+  const props = PropertiesService.getScriptProperties(), stamp = ["v2", file.getId(), file.getLastUpdated().getTime(), ...songs.map((x) => x.title)].join(" ");
+  const [old, tries] = (props.getProperty(prop) || "").split("\n"), turn = old === stamp ? tries : "0";
+  if (turn === "ok" || +turn >= 3) return [];
+  props.setProperty(prop, `${stamp}\n${+turn + 1}`);
+  try {
+    const missing = splitScore(k, file, songs, link);
+    props.setProperty(prop, stamp + "\n" + (missing ? "ok" : turn)); // 시간이 모자라면 다음 번에 이어서 합니다
+    return missing && missing.length ? [`${k} 악보에서 제목을 찾지 못한 곡: ${missing.join(", ")}`] : [];
+  } catch (e) { return [`${k} 곡별 악보: ${e.message}`]; }
+}
+
+function splitScore(k, file, songs, link) {
+  const lib = pdfLib(), pdf = now(lib.PDFDocument.load(new Uint8Array(file.getBlob().getBytes()), { updateMetadata: false })), count = pdf.getPageCount(), cache = CacheService.getScriptCache();
+  if (count > 150) throw new Error(`${k} 악보가 150쪽을 넘어 곡별로 나누지 못했습니다.`);
   const take = (pages, name) => {
     const part = now(lib.PDFDocument.create());
     now(part.copyPages(pdf, pages)).forEach((p) => part.addPage(p));
     return Utilities.newBlob(Array.from(new Int8Array(now(part.save()).buffer)), "application/pdf", name);
   };
-  const texts = Array.from({ length: count }, (_, i) => readPage(take([i], `임시 ${k} ${i + 1}`)));
+  const texts = [];
+  for (let i = 0; i < count; i++) { // 읽은 글은 6시간 적어 두어, 쪽이 많으면 여러 번에 나눠 읽습니다
+    const key = `page ${file.getId()} ${file.getLastUpdated().getTime()} ${i}`;
+    let text = cache.get(key);
+    if (text === null) {
+      if (Date.now() - BEGAN > 180000) return null;
+      text = readPage(take([i], `임시 ${k} ${i + 1}`)) || "";
+      cache.put(key, text.slice(0, 20000), 21600);
+    }
+    texts.push(text);
+  }
+  if (Date.now() - BEGAN > 180000) return null;
   const found = matchPages(texts, songs.map((x) => x.title)), folder = songFolder();
   for (const { title, key } of songs) {
     if (!found[title]) continue;
     const name = `${title.replace(/[\\/]/g, " ")}${key ? ` (${key})` : ""} ${k}.pdf`, before = folder.getFilesByName(name), made = folder.createFile(take(found[title], name));
     while (before.hasNext()) { const f = before.next(); if (f.getId() !== made.getId()) f.setTrashed(true); } // 같은 주 악보를 다시 올렸을 때 예전 것
-    linkSong(title, k, made);
+    link(title, k, made);
   }
   return songs.map((x) => x.title).filter((t) => !found[t]);
 }
@@ -376,7 +399,7 @@ function importDocs() {
 function parseSetlist(text) {
   const RULE = /^[—–―ー─━_\-=]{4,}$/, KEY = "[A-G][#♯b♭]?m?";
   const TITLE = new RegExp(`^(.+?)\\s*\\(\\s*(${KEY}(?:\\s*[-~→>/]\\s*${KEY})?)\\s*(?:key|키)?\\s*(?:,\\s*(\\d{2,3})\\s*(?:bpm)?)?\\s*\\)$`, "i");
-  const PART = /^(intro|outro|interlude|instrument(al)?|verse|v|pre-?chorus|pch|chorus|ch|c|bridge|b|a|d|tag|ending|prayer|전주|간주|후주|후렴|\d절)\s*\d*(?![\p{L}\p{N}'])/iu;
+  const PART = /^(intro|outro|interlude|instrument(al)?|verse|v|pre-?chorus|p-?ch|chorus|ch|c|bridge|b|a|d|tag|ending|prayer|전주|간주|후주|후렴|\d절)\s*\d*(?![\p{L}\p{N}'])/iu;
   let lines = String(text).normalize("NFC").split(/\r\n|[\n\r\v]/).map(norm);
   const plan = { leader: "", members: [], items: [] };
 
@@ -498,6 +521,288 @@ function savePlan(k, plan) {
   }
 }
 
+/* ---------- 수련회 ---------- */
+
+// '수련회 콘티' 폴더의 문서를 수련회 탭으로 옮깁니다. 문서 하나가 수련회 하나이고, 새로 생기거나 고친 문서만 가져옵니다.
+function importRetreats() {
+  const props = PropertiesService.getScriptProperties(), isNew = !props.getProperty("retreatFolder"), files = retreatFolder().getFiles(), problems = [];
+  if (isNew) retreatHelp();
+  while (files.hasNext()) {
+    let f = files.next(), name = f.getName();
+    try {
+      if (f.getMimeType() === "application/vnd.google-apps.shortcut") f = DriveApp.getFileById(f.getTargetId());
+      if (f.isTrashed() || f.getMimeType() !== "application/vnd.google-apps.document") continue;
+      const stamp = `${f.getLastUpdated().getTime()} ${name}`, [old, was] = (props.getProperty("retreat" + f.getId()) || "").split("\n");
+      if (old === stamp && retreatRows("수련회 콘티", was).length) continue;
+      const plan = parseRetreat(DocumentApp.openById(f.getId()).getBody().getText(), name);
+      saveRetreat(plan, was);
+      props.setProperty("retreat" + f.getId(), stamp + "\n" + plan.name);
+    } catch (e) { problems.push(`수련회 문서 '${name}': ${e.message}`); }
+  }
+  linkRetreatScores();
+  if (problems.length) throw new Error(problems.join("\n"));
+}
+
+function retreatHelp() {
+  const s = SpreadsheetApp.getActive().getSheetByName("사용법");
+  if (s) s.getRange(s.getLastRow() + 2, 1).setWrap(true).setFontSize(12).setValue("수련회: 지난 수련회 문서를 복사해 아래 폴더에 두고, 제목을 수련회 시작 날짜로 바꿉니다. (예: 090426) 예배 제목에는 시간을 적습니다. (예: 금요일 저녁 7:30) 악보 PDF도 같은 날짜 이름으로 올립니다.\n" + retreatFolder().getUrl());
+}
+
+const flat = (v) => norm(v).toLowerCase().replace(/^the /, "").replace(/[^\p{L}\p{N}]/gu, "");
+const DAY = "일월화수목금토";
+
+// 예배 제목인지 봅니다: "금요일 저녁 7:30", "토요일 아침(홍길동 인도)", "Friday Evening", "찬양의 밤". 다른 글자가 섞여 있으면 null
+function serviceTitle(line) {
+  let s = norm(line).replace(/^\d+\s*[.)]\s*/, ""), day = -1, nth = 0, leader = "", time = null, slot = "";
+  if (!s || s.length > 60) return null;
+  s = s.replace(/[(（]\s*(?:인도자?\s*[::]?\s*([^()]+?)|([^()]+?)\s*인도)\s*[)）]/, (_, a, b) => { leader = a || b; return " "; });
+  s = s.replace(/(오전|오후|am|pm)?\s*(\d{1,2})(?::(\d{2})|\s*시(?:\s*(\d{1,2})\s*분|\s*(반))?)\s*(am|pm)?/i, (_, a, h, m, m2, half, b) => { time = [a || b || "", +h, m || m2 || (half ? "30" : "00")]; return " "; });
+  s = s.replace(/([월화수목금토일])요일|(주일)|\b(sun|mon|tues|wednes|thurs|fri|satur)day\b|(\d)\s*일\s*차/i, (_, a, b, c, d) => { if (d) nth = +d; else day = a ? DAY.indexOf(a) : b ? 0 : ["sun", "mon", "tues", "wednes", "thurs", "fri", "satur"].indexOf(c.toLowerCase()); return " "; });
+  s = s.replace(/찬양의\s*밤|praise\s*night|새벽|dawn|아침|오전|morning|점심|오후|낮|afternoon|저녁|밤|evening|night/i, (x) => { slot = /찬양|praise/i.test(x) ? "찬양의 밤" : /새벽|dawn/i.test(x) ? "새벽" : /아침|오전|morning/i.test(x) ? "아침" : /점심|오후|낮|afternoon/i.test(x) ? "오후" : "저녁"; return " "; });
+  if (!slot || (day < 0 && !nth && slot !== "찬양의 밤") || /[\p{L}\p{N}]/u.test(s.replace(/예배|집회|찬양|worship|service/gi, ""))) return null;
+  const where = day >= 0 ? (day ? DAY[day] + "요일" : "주일") : nth ? nth + "일차" : "";
+  return { id: slot === "찬양의 밤" ? slot : where + slot, name: slot === "찬양의 밤" ? slot : `${where} ${slot}`, day, nth, leader, time: time ? clock(time, /새벽|아침/.test(slot)) : "" };
+}
+
+// [오전/오후, 시, 분] → "오후 7:30"
+function clock([half, h, m], morning) {
+  const pm = /오후|pm/i.test(half) || (!half && (h >= 12 || !morning));
+  return `${pm ? "오후" : "오전"} ${h % 12 || 12}:${m}`;
+}
+
+// 문서 글을 예배별 곡, 송폼, 멤버와 연습 일정으로 나눕니다. 문서의 List, Practice Plan, Member, 콘티 부분을 읽습니다
+function parseRetreat(text, file) {
+  const lines = String(text).normalize("NFC").split(/\r\n|[\n\r\v]/).map(norm), KEY = "[A-G][#♯b♭]?m?(?:\\s*[-~→>/]\\s*[A-G][#♯b♭]?m?)*";
+  const SONG = new RegExp(`^(?:\\d+\\s*[.)]\\s*)?(?:(설교\\s*후\\s*찬양)\\s*[::]\\s*)?(.+?)\\s*\\(\\s*(${KEY})\\s*(?:key|키)?\\s*(?:;\\s*(.+?)|,\\s*\\d{2,3}\\s*(?:bpm)?)?\\s*\\)$`, "i");
+  // 차례에도 같은 제목이 있으므로 마지막 것을 씁니다
+  const heads = [["file", /^files?$/i], ["list", /^(list|곡\s*목록)$/i], ["practice", /^(practice plan|연습\s*(일정|계획))/i], ["member", /^(practice\s*)?(members?|멤버)$/i], ["plan", /^(콘티|setlist)$/i]]
+    .map(([k, re]) => [k, lines.reduce((at, l, i) => (re.test(l) ? i : at), -1)]).filter((x) => x[1] >= 0).sort((a, b) => a[1] - b[1]);
+  const part = (k) => { const i = heads.findIndex((x) => x[0] === k); return i < 0 ? [] : lines.slice(heads[i][1] + 1, heads[i + 1] ? heads[i + 1][1] : lines.length); };
+
+  // 날짜
+  const start = heads.length ? heads[0][1] : lines.length, dayLine = lines.find((l) => /^(날짜|일정|기간|date)\s*[::]/i.test(l)) || "", inName = (norm(file).match(/(?:^|\D)(\d{6})(?!\d)/) || [])[1];
+  const year = (dayLine.match(/20\d\d/) || lines.slice(0, start).join(" ").match(/20\d\d/) || [])[0];
+  const days = [...dayLine.replace(/(20\d\d)\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})\s*일?/g, "$2/$3/$1").matchAll(/(\d{1,2})\s*[/월.]\s*(\d{1,2})(?:\s*[/.]\s*(20\d\d|\d\d)(?!\d))?/g)].map((m) => `${m[3] ? "20" + m[3].slice(-2) : year}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}`);
+  const first = days[0] || (inName ? isoDate(inName) : "");
+  if (!/^20\d\d-/.test(first) || isNaN(new Date(first + "T00:00:00Z"))) throw new Error("문서 제목을 시작 날짜(예: 090426)로 바꾸거나, 맨 위에 '날짜: 9/4/2026 - 9/7/2026'을 적어 주세요.");
+  const plus = (d, n) => new Date(Date.parse(d + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+  const plan = { name: lines.slice(0, start).find((l) => /수련회|retreat/i.test(l) && !/^(날짜|기간)/.test(l)) || norm(file), start: first, end: days[1] || "", services: [], practices: [] };
+
+  const services = new Map(), open = (t) => { if (!services.has(t.id)) services.set(t.id, { ...t, list: [], songs: [], members: [], after: false }); const s = services.get(t.id); s.time = s.time || t.time; s.leader = s.leader || t.leader; return s; };
+  const title = (l) => serviceTitle(l) || (services.has(flat(l)) ? services.get(flat(l)) : null);
+  let s = null, song = null;
+
+  // List: 곡, 키, 유튜브
+  for (const l of part("list")) {
+    if (!l) continue;
+    const url = l.match(/https:\/\/[^\s()]+/), m = !url && l.match(SONG);
+    if (url) {
+      if (!song) continue;
+      song.urls.push(cleanYoutube(url[0]));
+      const note = norm(l.replace(url[0], "")).replace(/^\(|\)$/g, "");
+      if (note) song.notes.push(`유튜브${song.urls.length > 1 ? " " + song.urls.length : ""}: ${note}`);
+    } else if (m && s) s.list.push(song = { title: norm(m[2]), key: m[3], memo: [m[1], m[4]].filter(Boolean).join(", "), urls: [], notes: [] });
+    else if (/^설교\s*후\s*찬양/.test(l)) { if (s) s.after = true; song = null; }
+    else if (title(l)) { s = open(title(l)); song = null; }
+    else if (/(예배|집회|밤|service)$/i.test(l) && l.length < 25) { s = open({ id: flat(l), name: l, day: -1, nth: 0, time: "", leader: "" }); song = null; }
+  }
+
+  // Member: 예배마다 "Drum: 이름"
+  const PART = [[/^(인도|leader)/i, "인도자"], [/^(drum|드럼)/i, "드럼"], [/^(second|세컨|2nd)/i, "세컨"], [/^(piano|피아노|main key)/i, "피아노"], [/^(electric|일렉|eg$)/i, "일렉"], [/^(bass|베이스)/i, "베이스"], [/^(vocal|보컬|singer|싱어)/i, "보컬"]];
+  s = null;
+  for (const l of part("member")) {
+    const m = l.match(/^([^::]{1,20}?)\s*[::]\s*(.*)$/), t = title(l);
+    if (t) s = open(t);
+    else if (m && s && m[2]) { const p = (PART.find(([re]) => re.test(m[1])) || [0, m[1]])[1]; if (p === "인도자") s.leader = m[2]; else s.members.push([p, m[2]]); }
+  }
+
+  // 콘티: 예배마다 주일 문서와 같은 모양. "제목(G; 메모)"의 메모는 아랫줄로 옮겨 읽습니다
+  const texts = new Map();
+  s = null;
+  for (const l of heads.some((x) => x[0] === "plan" || x[0] === "list") ? part("plan") : lines) {
+    const t = title(l), m = l.match(SONG);
+    if (t) { s = open(t); if (!texts.has(s)) texts.set(s, []); }
+    else if (s) texts.get(s).push(...(m && m[4] ? [`${m[1] ? m[1] + ": " : ""}${m[2]}(${m[3]})`, "* " + m[4].replace(/\s*;\s*/g, ", ")] : [l]));
+  }
+  for (const [x, body] of texts) {
+    const got = parseSetlist(body.join("\n"));
+    x.songs = got.items.filter((i) => i.title);
+    x.leader = x.leader || got.leader;
+    x.after = x.after || got.items.some((i) => /^설교\s*후\s*찬양/.test(i.part || ""));
+  }
+  if (![...services.values()].some((x) => x.list.length || x.songs.length)) throw new Error("예배별 곡을 찾지 못했습니다. '금요일 저녁' 같은 예배 제목과 '제목(키)' 모양의 곡이 있는지 확인해 주세요.");
+
+  // List의 곡과 콘티의 송폼을 제목으로 맞춥니다. 띄어쓰기나 글자가 조금 달라도 같은 곡으로 봅니다
+  let date = plan.start;
+  for (const x of services.values()) {
+    const list = x.list.flatMap((a) => a.title.split(/\s+\+\s+/).map((t, i, all) => ({ ...a, title: t, medley: all.length > 1, memo: i ? "" : [a.memo, ...a.notes].filter(Boolean).join(", ") }))), items = list.map((a) => ({ ...a, form: [] }));
+    let at = 0;
+    for (const f of x.songs) {
+      const best = items.filter((i) => !i.used).map((i) => [i, alike(i.title, f.title)]).sort((a, b) => b[1] - a[1])[0];
+      if (best && best[1] >= 0.6) {
+        const i = best[0];
+        Object.assign(i, { used: true, form: f.form, key: f.key || i.key, memo: [f.memo, i.memo].filter(Boolean).join(", ") });
+        at = items.indexOf(i) + 1;
+      } else items.splice(at++, 0, { ...f, urls: f.url ? [f.url] : [], used: true });
+    }
+    if (x.day >= 0) { date = plan.start; while (new Date(date + "T00:00:00Z").getUTCDay() !== x.day) date = plus(date, 1); }
+    else if (x.nth) date = plus(plan.start, x.nth - 1);
+    if (plan.end && date > plan.end) throw new Error(`'${x.name}'이 날짜(${plan.start} ~ ${plan.end}) 밖에 있습니다. 날짜와 요일을 확인해 주세요.`);
+    if (!items.length && !x.members.length) continue;
+    if (x.after) items.push({ part: "설교후 찬양" });
+    plan.services.push({ date, name: x.name, time: x.time, leader: x.leader, members: x.members, items });
+  }
+  const last = plan.services.map((x) => x.date).sort().pop();
+
+  // Practice Plan: "08/02 Sunday 4:30 PM to 7:45 PM" 아래에 연습할 곡
+  let p = null;
+  for (const l of part("practice")) {
+    const m = l.match(/^(\d{1,2})\/(\d{1,2})(?:\/(?:20)?\d\d)?(?!\d)\s*(.*)$/);
+    if (m) {
+      const md = `-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}`, y = +last.slice(0, 4), t = [...m[3].matchAll(/(\d{1,2}):(\d{2})\s*(am|pm)?/gi)].map((x) => clock([x[3] || "", +x[1], x[2]], false));
+      const note = (m[3].match(/\(([^)]+)\)/) || [])[1];
+      plan.practices.push(p = { date: (y + md > last ? y - 1 : y) + md, time: t.map((x, i) => (i && x.slice(0, 2) === t[0].slice(0, 2) ? x.slice(3) : x)).join(" - ") + (note ? ` (${note})` : ""), what: [] });
+    } else if (l && p) p.what.push(l);
+  }
+  return plan;
+}
+
+// 두 제목이 얼마나 비슷한지 0~1
+function alike(a, b) {
+  a = flat(a); b = flat(b);
+  if (a === b) return 1;
+  if (Math.min(a.length, b.length) >= 4 && (a.includes(b) || b.includes(a))) return 0.9;
+  const pairs = (x) => Array.from({ length: Math.max(x.length - 1, 0) }, (_, i) => x.slice(i, i + 2)), left = pairs(b), all = pairs(a).length + left.length;
+  let hit = 0;
+  for (const x of pairs(a)) { const i = left.indexOf(x); if (i >= 0) { hit++; left.splice(i, 1); } }
+  return all ? (2 * hit) / all : 0;
+}
+
+// 수련회 탭에서 그 수련회의 줄. 탭이 아직 없으면 빈 목록
+function retreatRows(tab, name) {
+  if (!name || !SpreadsheetApp.getActive().getSheetByName(tab)) return [];
+  const t = readTab(tab);
+  return t.rows.filter((r) => norm(r[t.at("수련회")]) === name);
+}
+
+function saveRetreat(plan, was) {
+  const ss = SpreadsheetApp.getActive(), items = plan.services.flatMap((x) => x.items), songs = items.filter((x) => x.title);
+  for (const name of Object.keys(RETREAT_TABS)) makeTab(ss, name);
+  fullNames({ members: plan.services.flatMap((x) => x.members), items }); // 성을 붙입니다
+
+  // 곡 라이브러리: 새 곡은 추가하고, 이미 있는 곡은 빈 유튜브 칸만 채웁니다
+  const lib = readTab("곡 라이브러리"), known = new Map(lib.rows.map((r, i) => [flat(r[lib.at("곡명")]), { title: norm(r[lib.at("곡명")]), row: i + 2, url: norm(r[lib.at("유튜브 링크")]) }])), fresh = [];
+  for (const x of songs) {
+    const url = x.medley ? "" : x.urls[0] || "", old = known.get(flat(x.title)); // 두 곡을 이은 영상은 그 곡의 링크로 쓰지 않습니다
+    if (!old) {
+      known.set(flat(x.title), { title: x.title, row: lib.rows.length + 2 + fresh.length, url });
+      fresh.push(lib.head.map((h) => ({ "곡명": x.title, "기본 키": x.key, "유튜브 링크": url }[h] || "")));
+      continue;
+    }
+    x.title = old.title;
+    if (url && !old.url) {
+      old.url = url;
+      if (old.row > lib.rows.length + 1) fresh[old.row - lib.rows.length - 2][lib.at("유튜브 링크")] = url;
+      else lib.sheet.getRange(old.row, lib.at("유튜브 링크") + 1).setValue(url);
+    }
+  }
+  if (fresh.length) {
+    makeRoom(lib.sheet, lib.rows.length + 1 + fresh.length);
+    lib.sheet.getRange(lib.rows.length + 2, 1, fresh.length, lib.head.length).setValues(fresh);
+  }
+
+  // 수련회 탭. 이미 연결한 악보와 재생목록은 남깁니다
+  const oldSongs = readTab("수련회 콘티"), oldInfo = readTab("수련회 예배"), mine = (r) => [plan.name, was].includes(norm(r[1])), pdfs = {};
+  for (const r of oldSongs.rows) if (mine(r) && r[oldSongs.at("악보 PDF")]) pdfs[flat(r[oldSongs.at("곡")])] = r[oldSongs.at("악보 PDF")];
+  const info = (oldInfo.rows.find((r) => mine(r) && r[oldInfo.at("찬양 플리")]) || [])[oldInfo.at("찬양 플리")] || "";
+  putRetreat("수련회 콘티", plan, was, plan.services.flatMap((s) => s.items.map((x, i) => ({ "날짜": s.date, "예배": s.name, "순서": String(i + 1), "곡": x.title || "", "키": x.key || "", "송폼": (x.form || []).join("\n"), "메모": x.part || x.memo || "", "유튜브": (x.urls || []).join("\n"), "악보 PDF": (x.title && pdfs[flat(x.title)]) || "" }))));
+  putRetreat("수련회 예배", plan, was, plan.services.map((s) => ({ ...Object.fromEntries(s.members), "날짜": s.date, "예배": s.name, "시간": s.time, "인도자": s.leader, "찬양 플리": info })));
+  putRetreat("수련회 연습", plan, was, plan.practices.map((p) => ({ "날짜": p.date, "시간": p.time, "내용": p.what.join("\n") })));
+}
+
+// 그 수련회의 줄만 바꿉니다. 처음 보는 파트는 칸을 새로 만듭니다
+function putRetreat(tab, plan, was, rows) {
+  const t = readTab(tab), keep = t.rows.filter((r) => ![plan.name, was].includes(norm(r[1])) && r.some((v) => v !== ""));
+  for (const h of new Set(rows.flatMap(Object.keys))) if (!t.head.includes(h)) t.sheet.getRange(1, t.head.push(h)).setValue(h).setFontWeight("bold");
+  const out = [...keep.map((r) => t.head.map((_, i) => (r[i] === undefined ? "" : r[i]))), ...rows.map((x) => t.head.map((h) => (h === "수련회" ? plan.name : x[h] || "")))];
+  while (out.length < t.rows.length) out.push(t.head.map(() => ""));
+  if (!out.length) return;
+  makeRoom(t.sheet, out.length + 1);
+  t.sheet.getRange(2, 1, out.length, t.head.length).setValues(out);
+}
+
+function makeRoom(sheet, rows) {
+  const more = rows - sheet.getMaxRows();
+  if (more > 0) sheet.insertRowsAfter(sheet.getMaxRows(), more);
+}
+
+// 수련회 목록: 시트에 있는 이름, 시작 날짜, 끝 날짜
+function retreats() {
+  if (!SpreadsheetApp.getActive().getSheetByName("수련회 예배")) return [];
+  const all = {};
+  for (const r of readTab("수련회 예배").rows) {
+    const k = dateKey(r[0]), name = norm(r[1]);
+    if (!k || !name) continue;
+    const x = (all[name] = all[name] || { name, start: isoDate(k), end: isoDate(k) });
+    if (isoDate(k) < x.start) x.start = isoDate(k);
+    if (isoDate(k) > x.end) x.end = isoDate(k);
+  }
+  return Object.values(all);
+}
+
+// '수련회 콘티' 폴더의 PDF: 이름에 시작 날짜(090426)가 있는 것. "090426 금요일 저녁"처럼 예배까지 적으면 그 예배의 악보입니다
+function retreatPdfs() {
+  const list = retreats(), files = list.length ? retreatFolder().getFiles() : { hasNext: () => false }, found = {};
+  while (files.hasNext()) {
+    const f = files.next(), k = (f.getName().match(/(?:^|\D)(\d{6})(?!\d)/) || [])[1], x = k && list.find((r) => r.start === isoDate(k));
+    if (!x || f.isTrashed() || f.getMimeType() !== "application/pdf") continue;
+    const t = serviceTitle(f.getName().replace(k, " ").replace(/(\.pdf)+$/i, "").replace(/악보/g, " ")), id = `${k} ${t ? t.name : ""}`;
+    if (!found[id] || f.getLastUpdated() > found[id].file.getLastUpdated()) found[id] = { id, k, retreat: x.name, service: t ? t.name : "", file: f };
+  }
+  return Object.values(found).sort((a, b) => a.service.length - b.service.length); // 전체 악보를 먼저, 예배별 악보를 나중에
+}
+
+function linkRetreatScores() {
+  const pdfs = retreatPdfs();
+  if (!pdfs.length) return;
+  const t = readTab("수련회 예배");
+  t.rows.forEach((r, i) => {
+    const hit = pdfs.filter((p) => p.retreat === norm(r[1]) && (!p.service || p.service === norm(r[t.at("예배")]))).pop(), url = hit && "https://drive.google.com/file/d/" + hit.file.getId() + "/view";
+    if (url && r[t.at("악보 PDF")] !== url) t.sheet.getRange(i + 2, t.at("악보 PDF") + 1).setValue(url);
+  });
+}
+
+// 수련회 악보도 곡마다 나눠 '찬양 라이브러리'에 넣고, 수련회 콘티와 곡 라이브러리에 연결합니다. 쪽이 많으면 10분마다 이어서 합니다
+function splitRetreats() {
+  if (typeof Drive === "undefined") return;
+  const problems = [];
+  for (const p of retreatPdfs()) {
+    const t = readTab("수련회 콘티"), mine = (r) => norm(r[1]) === p.retreat && (!p.service || norm(r[t.at("예배")]) === p.service), songs = [];
+    for (const r of t.rows) { const title = norm(r[t.at("곡")]); if (title && mine(r) && !songs.some((x) => x.title === title)) songs.push({ title, key: norm(r[t.at("키")]) }); }
+    problems.push(...splitOnce("splitRetreat" + p.id, p.k, p.file, songs, (title, k, made) => {
+      linkSong(title, k, made);
+      t.rows.forEach((r, i) => { if (mine(r) && norm(r[t.at("곡")]) === title) t.sheet.getRange(i + 2, t.at("악보 PDF") + 1).setValue("https://drive.google.com/file/d/" + made.getId() + "/view"); });
+    }));
+  }
+  if (problems.length) throw new Error(problems.join("\n"));
+}
+
+// 수련회용 재생목록 하나를 다시 씁니다: 다가오는(또는 지금) 수련회, 없으면 가장 최근 수련회의 전체 곡
+function retreatPlaylist() {
+  const today = Utilities.formatDate(new Date(), TIME_ZONE, "yyyy-MM-dd"), all = retreats().sort((a, b) => a.start.localeCompare(b.start)), x = all.find((r) => r.end >= today) || all[all.length - 1];
+  if (!x) return;
+  const t = readTab("수련회 콘티"), ids = [];
+  for (const r of t.rows) {
+    const id = norm(r[1]) === x.name && (String(r[t.at("유튜브")]).match(/youtu\.be\/([\w-]{11})(?![\w-])/) || [])[1];
+    if (id && !ids.includes(id) && ids.length < 50) ids.push(id); // 재생목록은 한 번에 50곡까지 확인할 수 있습니다
+  }
+  if (ids.length < 2) return;
+  fillPlaylist("listRetreat", x.start, `${x.name} 찬양 플리`, ids, (list) => {
+    const info = readTab("수련회 예배"), c = info.at("찬양 플리"), url = "https://www.youtube.com/playlist?list=" + list;
+    info.rows.forEach((r, i) => { const v = norm(r[1]) === x.name ? url : String(r[c]).includes("list=" + list) ? "" : r[c]; if (v !== r[c]) info.sheet.getRange(i + 2, c + 1).setValue(v); });
+  });
+}
+
 /* ---------- 유튜브 재생목록 ---------- */
 
 // 유튜브 재생목록 하나를 매주 다시 씁니다(일부 공개: 링크가 있는 사람만). 주소는 늘 같고,
@@ -505,6 +810,11 @@ function savePlan(k, plan) {
 // Apps Script의 '서비스'에 YouTube Data API v3를 추가해야 작동하고, 없으면 건너뜁니다.
 function updatePlaylist() {
   if (typeof YouTube === "undefined") return;
+  weekPlaylist();
+  retreatPlaylist();
+}
+
+function weekPlaylist() {
   const props = PropertiesService.getScriptProperties(), lib = readTab("곡 라이브러리"), set = readTab("셋리스트"), weeks = {}, video = {};
   const today = Utilities.formatDate(new Date(), TIME_ZONE, "yyyy-MM-dd");
   for (const r of lib.rows) video[same(r[lib.at("곡명")])] = (String(r[lib.at("유튜브 링크")]).match(/(?:youtu\.be\/|[?&]v=|\/(?:shorts|live|embed)\/)([\w-]{11})(?![\w-])/) || [])[1];
@@ -520,22 +830,29 @@ function updatePlaylist() {
   // 적어 두는 것: 재생목록 주소, 날짜, 다 넣은 영상. 예전처럼 주마다 만든 것이 있으면 이번 주 것(없으면 가장 최근 것)을 이어서 씁니다
   const before = Object.keys(props.getProperties()).filter((p) => /^list\d{6}$/.test(p)).sort((a, b) => isoDate(b.slice(4)).localeCompare(isoDate(a.slice(4))));
   const first = before.includes("list" + k) ? "list" + k : before[0];
-  let [list, shown, done] = (props.getProperty("list") || (first ? props.getProperty(first).split(" ")[0] : "")).split(" ");
+  if (!props.getProperty("list") && first) props.setProperty("list", props.getProperty(first).split(" ")[0]);
+  fillPlaylist("list", k, playlistName(k), ids, (list) => linkPlaylist(k, list));
+}
+
+// 재생목록 하나의 제목과 영상을 맞춥니다. k: 지금 들어 있는 것이 어느 예배인지, link: 시트에 주소 적기
+function fillPlaylist(prop, k, title, ids, link) {
+  const props = PropertiesService.getScriptProperties();
+  let [list, shown, done] = (props.getProperty(prop) || "").split(" ");
   if (shown === k && done === ids.join(",")) return;
   const old = list && playlistItems(list);
   let kept = 0; // 앞에서부터 이미 맞게 들어 있는 영상은 그대로 두고, 나머지만 지우고 다시 넣습니다
   if (old) {
     if (shown !== k) {
-      YouTube.Playlists.update({ id: list, snippet: { title: playlistName(k) } }, "snippet");
-      props.setProperty("list", `${list} ${k} `);
+      YouTube.Playlists.update({ id: list, snippet: { title } }, "snippet");
+      props.setProperty(prop, `${list} ${k} `);
     }
     while (kept < old.length && old[kept].contentDetails.videoId === ids[kept]) kept++;
     for (const x of old.slice(kept)) { YouTube.PlaylistItems.remove(x.id); Utilities.sleep(1000); }
   } else {
-    list = YouTube.Playlists.insert({ snippet: { title: playlistName(k) }, status: { privacyStatus: "unlisted" } }, "snippet,status").id;
-    props.setProperty("list", `${list} ${k} `); // 중간에 멈춰도 같은 것을 또 만들지 않도록 바로 적어 둡니다
+    list = YouTube.Playlists.insert({ snippet: { title }, status: { privacyStatus: "unlisted" } }, "snippet,status").id;
+    props.setProperty(prop, `${list} ${k} `); // 중간에 멈춰도 같은 것을 또 만들지 않도록 바로 적어 둡니다
   }
-  linkPlaylist(k, list);
+  link(list);
   let added = kept;
   for (const videoId of ids.slice(kept)) {
     try { addVideo(list, videoId); added++; }
@@ -544,8 +861,8 @@ function updatePlaylist() {
       console.warn(`${k}: 재생목록에 넣을 수 없는 영상 ${videoId}`); // 지워졌거나 비공개인 영상만 빼고 계속합니다
     }
   }
-  if (!added) throw new Error(`${k} 재생목록: 넣을 수 있는 영상이 없습니다.`);
-  props.setProperty("list", `${list} ${k} ${ids.join(",")}`);
+  if (!added) throw new Error(`${title}: 넣을 수 있는 영상이 없습니다.`);
+  props.setProperty(prop, `${list} ${k} ${ids.join(",")}`);
 }
 
 // '주간 정보'의 이번 주 줄에 주소를 적고, 같은 재생목록을 쓰던 지난주 칸은 비웁니다
@@ -565,7 +882,7 @@ function usePlaylistAccount() {
   lock.waitLock(120000);
   try {
     if (otherChannel() !== mine.id) {
-      const lists = Object.keys(props.getProperties()).filter((p) => /^list(\d{6})?$/.test(p));
+      const lists = Object.keys(props.getProperties()).filter((p) => /^list(\d{6}|Retreat)?$/.test(p));
       for (const p of lists) {
         const old = (YouTube.Playlists.list("snippet", { id: props.getProperty(p).split(" ")[0] }).items || [])[0];
         if (old && old.snippet.channelId === mine.id) throw new Error(`지금까지 재생목록을 만들던 계정(${mine.snippet.title})입니다. 새 계정으로 로그인해서 실행해 주세요.`);
