@@ -85,7 +85,7 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .pill{position:absolute;z-index:-1;top:5px;bottom:5px;left:calc(5px + var(--i)*var(--w));right:calc(5px + (4 - var(--i))*var(--w));border-radius:26px;background:#3f51c4;box-shadow:0 6px 14px -6px #3f51c4aa}
 .nav a{position:relative;flex:none;width:calc((100% - var(--W))/4);height:58px;color:var(--mu);border-radius:26px;-webkit-tap-highlight-color:transparent}.nav [aria-current]{width:var(--W);color:#fff}
 .nav svg{position:absolute;left:calc(50% - 12px);top:17px;width:24px;height:24px;overflow:visible}.nav [aria-current] svg{transform:translateY(-6px) scale(1.15)}
-.nav span{position:absolute;left:50%;top:39px;line-height:12px;font-size:8px;font-weight:700;white-space:nowrap;translate:-50% 0;opacity:0;transform:translateY(-8px) scale(.7)}.nav [aria-current] span{opacity:1;transform:none}
+.nav span{position:absolute;left:50%;top:39px;line-height:12px;font-size:10px;font-weight:700;white-space:nowrap;translate:-50% 0;opacity:0;transform:translateY(-8px) scale(.7)}.nav [aria-current] span{opacity:1;transform:none}
 #toast{position:fixed;z-index:9;left:50%;transform:translateX(-50%);bottom:calc(100px + env(safe-area-inset-bottom));width:max-content;max-width:calc(100% - 32px);background:var(--ink);color:var(--bg);font-weight:600;padding:12px 20px;border-radius:22px}
 /* 악보 화면 (embed) */
 #viewer{border:0;padding:0;margin:0;width:100vw;height:100dvh;max-width:none;max-height:none;background:var(--bg);color:var(--ink)}
