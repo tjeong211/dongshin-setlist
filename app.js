@@ -154,16 +154,17 @@
   const PAGES = { home, week, library, past, retreat };
   // 처음 열면 홈, 수련회 기간에는 수련회가 먼저 보입니다
   const page = () => { const p = location.hash.slice(1).split("/")[0]; return PAGES[p] ? p : v?.retreat && v.retreat.start <= day && day <= v.retreat.end ? "retreat" : "home"; };
+  const nameWidth = (a) => a.style.setProperty("--l", a.querySelector("span")?.offsetWidth || 40); // 새로 올린 직후 예전 index.html이 남아 있어도 멈추지 않게 합니다
   // 아래 메뉴: 고른 탭으로 옮깁니다. 처음 열 때는 움직이지 않습니다
   function moveNav(p) {
     const nav = $(".nav"), tabs = [...nav.querySelectorAll("a")], i = tabs.findIndex((a) => a.hash === "#" + p), was = tabs.findIndex((a) => a.getAttribute("aria-current"));
     if (i === was) return;
     nav.classList.toggle("back", i < was);
     nav.style.setProperty("--i", i);
-    tabs[i].style.setProperty("--l", tabs[i].querySelector("span").offsetWidth);
+    nameWidth(tabs[i]);
     tabs.forEach((a, n) => { n === i ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"); a.classList.toggle("go", n === i && was >= 0); });
   }
-  document.fonts?.ready.then(() => { const a = $(".nav [aria-current]"); a?.style.setProperty("--l", a.querySelector("span").offsetWidth); });
+  document.fonts?.ready.then(() => { const a = $(".nav [aria-current]"); if (a) nameWidth(a); });
   function draw() {
     const p = page(), old = (p === "past" || p === "retreat") && picked(), t = p === "retreat" && camp(), w = old || v?.week, main = $("#main");
     moveNav(p);
