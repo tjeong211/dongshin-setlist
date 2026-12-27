@@ -114,7 +114,7 @@
 
   /* 화면 3: 지난 셋리스트 */
   function past() {
-    if (!v.past.length) return '<div class="msg">지난 셋리스트가 아직 없습니다<small>예배 다음 날부터 여기에 쌓입니다.</small></div>';
+    if (!v.past.length) return '<div class="msg">지난 예배가 아직 없습니다<small>예배 다음 날부터 여기에 쌓입니다.</small></div>';
     // 기록이 있는 최근 세 달만 먼저 보이고, 그 전은 + 버튼을 누르면 나옵니다
     const months = [...new Set(v.past.map((s) => s.date.slice(0, 7)))], recent = months.slice(0, 3), older = months.slice(3);
     if (!older.length) showOld = false;
@@ -165,7 +165,7 @@
   function draw() {
     const p = page(), old = (p === "past" || p === "retreat") && picked(), t = p === "retreat" && camp(), w = old || v?.week, main = $("#main");
     moveNav(p);
-    let title = { home: "이번 주 찬양", week: "이번 주", library: "곡 라이브러리", past: "지난 셋리스트", retreat: "수련회" }[p], sub = "", list = "";
+    let title = { home: CONFIG.teamName, week: "이번 주", library: "찬양곡", past: "지난 예배", retreat: "수련회" }[p], sub = "", list = "";
     if (t && old) {
       title = old.name;
       sub = [korean(old.date), old.time, `인도 ${old.leader || NONE}`].filter(Boolean).join(", ");
@@ -180,12 +180,12 @@
       sub = `${left < 0 ? "지난 예배" : left === 0 ? "오늘" : left === 1 ? "내일" : left + "일 뒤"}${time ? ", " + time : ""}, 인도 ${w.leader || NONE}`;
       list = playlist();
     }
-    $("#title").textContent = title; $("#sub").textContent = sub;
+    $("#title").textContent = title; $("#team").hidden = title === CONFIG.teamName; $("#sub").textContent = sub;
     const a = $("#list");
     a.hidden = !list; a.href = list || "#"; a.innerHTML = `${ic("play")}${t ? "수련회" : esc(title)} 찬양 플리`;
     $("#when").hidden = !v || !(p === "week" || (t && !old && t.practices.length)); $("#when").innerHTML = `${ic("cal")}연습 일정`;
-    document.title = `${title} | ${CONFIG.teamName}`;
-    main.innerHTML = v ? (old ? `<a class="back" href="${t ? "#retreat/" + t.start : "#past"}">${ic("l")}${t ? esc(t.name) : "지난 셋리스트"}</a>${week()}` : PAGES[p]()) : `<div class="msg">셋리스트를 불러오지 못했습니다<small>${esc(error)}</small><button id="retry">다시 불러오기</button></div>`;
+    document.title = title === CONFIG.teamName ? title : `${title} | ${CONFIG.teamName}`;
+    main.innerHTML = v ? (old ? `<a class="back" href="${t ? "#retreat/" + t.start : "#past"}">${ic("l")}${t ? esc(t.name) : "지난 예배"}</a>${week()}` : PAGES[p]()) : `<div class="msg">셋리스트를 불러오지 못했습니다<small>${esc(error)}</small><button id="retry">다시 불러오기</button></div>`;
     const note = $("#notice");
     note.textContent = v && error ? `새 내용을 불러오지 못해 전에 읽은 셋리스트를 보여줍니다. ${error}` : sample && v ? "샘플 데이터입니다" : "";
     note.hidden = !note.textContent;
