@@ -4,7 +4,7 @@ window.CONFIG = {
   sheetId: "1PPZejeaBfHlcA6NXlninpUKT8BO3_8ciIMM8JmMeSZI",
 
   // 화면 위에 보이는 팀 이름
-  teamName: "동신 찬양팀",
+  teamName: "동신 청년부 찬양팀",
 
   // 예배 요일과 시간. 시간이 바뀌면 한 줄을 추가하고 from에 바뀌는 첫 예배 날짜를 적으세요.
   services: [
