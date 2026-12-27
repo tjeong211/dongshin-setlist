@@ -154,9 +154,19 @@
   const PAGES = { home, week, library, past, retreat };
   // 처음 열면 홈, 수련회 기간에는 수련회가 먼저 보입니다
   const page = () => { const p = location.hash.slice(1).split("/")[0]; return PAGES[p] ? p : v?.retreat && v.retreat.start <= day && day <= v.retreat.end ? "retreat" : "home"; };
+  // 아래 메뉴: 고른 탭으로 옮깁니다. 처음 열 때는 움직이지 않습니다
+  function moveNav(p) {
+    const nav = $(".nav"), tabs = [...nav.querySelectorAll("a")], i = tabs.findIndex((a) => a.hash === "#" + p), was = tabs.findIndex((a) => a.getAttribute("aria-current"));
+    if (i === was) return;
+    nav.classList.toggle("back", i < was);
+    nav.style.setProperty("--i", i);
+    tabs[i].style.setProperty("--l", tabs[i].querySelector("span").offsetWidth);
+    tabs.forEach((a, n) => { n === i ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"); a.classList.toggle("go", n === i && was >= 0); });
+  }
+  document.fonts?.ready.then(() => { const a = $(".nav [aria-current]"); a?.style.setProperty("--l", a.querySelector("span").offsetWidth); });
   function draw() {
     const p = page(), old = (p === "past" || p === "retreat") && picked(), t = p === "retreat" && camp(), w = old || v?.week, main = $("#main");
-    document.querySelectorAll(".nav a").forEach((a) => (a.hash === "#" + p ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
+    moveNav(p);
     let title = { home: "이번 주 찬양", week: "이번 주", library: "곡 라이브러리", past: "지난 셋리스트", retreat: "수련회" }[p], sub = "", list = "";
     if (t && old) {
       title = old.name;
@@ -339,6 +349,7 @@
   $("#team").textContent = CONFIG.teamName;
   theme();
   bell();
+  moveNav(page());
   if (CONFIG.pushAppId && pushOn()) startPush().catch(() => {}); // 켜 둔 기기는 알림 주소를 최신으로 유지합니다
   load();
 })();

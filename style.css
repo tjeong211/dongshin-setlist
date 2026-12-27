@@ -80,10 +80,12 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 #plan .wh{gap:4px;margin-top:10px;font-size:17px;font-weight:500}#plan .wh li{padding:0;background:none;border-radius:0}
 
 .nav{position:fixed;z-index:3;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));width:min(560px,calc(100% - 24px));display:flex;background:var(--cd);border-radius:30px;padding:5px;box-shadow:0 8px 24px -8px #0009}
-.nav a{position:relative;flex:1 1 0;min-height:56px;display:grid;justify-items:center;align-content:center;gap:3px;font-size:14px;font-weight:600;color:var(--mu);white-space:nowrap}.nav svg{width:24px;height:24px}
-.nav a::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:26px;background:var(--soft);opacity:0;transform:scale(.6)}
-/* 지금 있는 탭은 자리가 넓어지고 그림과 글자가 커집니다 */
-.nav [aria-current]{flex-grow:1.35;color:var(--act);font-size:16px;font-weight:700}.nav [aria-current]::before{opacity:1;transform:none}.nav [aria-current] svg{transform:translateY(-1px) scale(1.2)}
+/* 고른 탭은 넓어지며 이름이 나오고, 파란 배경이 물방울처럼 늘어나며 따라갑니다. --i는 고른 탭 번호, --l은 이름의 폭(app.js의 moveNav) */
+.nav{--i:2;--W:118px;--w:calc((100% - 10px - var(--W))/4)}
+.pill{position:absolute;z-index:-1;top:5px;bottom:5px;left:calc(5px + var(--i)*var(--w));right:calc(5px + (4 - var(--i))*var(--w));border-radius:26px;background:#3f51c4;box-shadow:0 6px 14px -6px #3f51c4aa}
+.nav a{position:relative;flex:none;width:calc((100% - var(--W))/4);height:58px;color:var(--mu);border-radius:26px;-webkit-tap-highlight-color:transparent}.nav [aria-current]{width:var(--W);color:#fff}
+.nav svg{position:absolute;left:calc(50% - 12px);top:17px;width:24px;height:24px;overflow:visible}.nav [aria-current] svg{transform:translateX(calc((var(--l,40)*-1.25px - 8px)/2)) scale(1.1)}
+.nav span{position:absolute;left:50%;top:20px;line-height:18px;font-size:14px;font-weight:700;white-space:nowrap;translate:-50% 0;opacity:0;transform:translateX(-6px) scale(.7)}.nav [aria-current] span{opacity:1;transform:translateX(16px) scale(1.25)}
 #toast{position:fixed;z-index:9;left:50%;transform:translateX(-50%);bottom:calc(100px + env(safe-area-inset-bottom));width:max-content;max-width:calc(100% - 32px);background:var(--ink);color:var(--bg);font-weight:600;padding:12px 20px;border-radius:22px}
 /* 악보 화면 (embed) */
 #viewer{border:0;padding:0;margin:0;width:100vw;height:100dvh;max-width:none;max-height:none;background:var(--bg);color:var(--ink)}
@@ -93,7 +95,7 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 
 /* 휴대폰: 버튼 두 개가 한 줄에 들어가도록 모드 버튼을 오른쪽 위로 올립니다 */
 @media(max-width:699px){.hd{position:relative}.hd>div:first-child{flex:1}.tools{position:absolute;right:0;top:0}#title,#team{padding-right:56px}.hd:has(#bell:not([hidden])) :is(#title,#team){padding-right:108px}.by{gap:8px}#sub{width:100%}}
-@media(max-width:389px){.nav a{font-size:13px;letter-spacing:-.03em}.nav [aria-current]{font-size:15px}#list,#when{padding:0 10px 0 8px;gap:4px;font-size:15px}}
+@media(max-width:389px){#list,#when{padding:0 10px 0 8px;gap:4px;font-size:15px}}
 
 /* 연습 일정 창 */
 #plan{max-height:80dvh}#plan .msg{margin-top:14px}#plan ul{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:10px}#plan li{background:var(--cd);border-radius:20px;padding:16px}
@@ -129,4 +131,12 @@ body{padding-inline:max(24px,env(safe-area-inset-left));padding-top:calc(22px + 
 .st h2{font-size:26px}.more .fm li{font-size:18px}
 }
 @media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}
-.nav a{transition:flex-grow .35s cubic-bezier(.3,1.5,.6,1),font-size .25s,color .2s}.nav svg{transition:transform .35s cubic-bezier(.3,1.8,.5,1)}.nav a::before{transition:transform .35s cubic-bezier(.3,1.4,.6,1),opacity .2s}}
+.nav a{transition:width .42s cubic-bezier(.3,1.15,.4,1),color .22s}.nav svg{transition:transform .42s cubic-bezier(.3,1.35,.4,1),scale .15s}.nav a:active svg{scale:.86}.nav span{transition:transform .42s cubic-bezier(.3,1.35,.4,1),opacity .25s}
+/* 가는 쪽 끝이 먼저 닿고 뒤쪽 끝이 따라옵니다 */
+.pill{transition:left .5s cubic-bezier(.5,0,.2,1.25),right .26s cubic-bezier(.3,.7,.3,1)}.nav.back .pill{transition:right .5s cubic-bezier(.5,0,.2,1.25),left .26s cubic-bezier(.3,.7,.3,1)}
+.nav g,.nav path{transform-box:view-box;transform-origin:12px 12px}
+.nav .go .ln{animation:ln .45s both cubic-bezier(.3,1.5,.6,1)}.nav .go .ln:nth-child(2){animation-delay:.07s}.nav .go .ln:nth-child(3){animation-delay:.14s}@keyframes ln{0%{transform:translateX(-9px);opacity:0}}
+.nav .go .nt{transform-origin:14px 3px;animation:nt .75s both}@keyframes nt{0%,100%{transform:none}20%{transform:rotate(-20deg)}45%{transform:rotate(15deg)}70%{transform:rotate(-7deg)}}
+.nav .go .hs{transform-origin:12px 20px;animation:hs .6s both}@keyframes hs{0%,100%{transform:none}22%{transform:scale(1.16,.76)}50%{transform:translateY(-4px) scale(.92,1.12)}76%{transform:scale(1.06,.93)}}
+.nav .go .hd{animation:hd .75s both cubic-bezier(.4,0,.2,1.1)}@keyframes hd{0%{transform:rotate(-360deg)}}
+.nav .go .fl{transform-origin:12px 15px;animation:fl .85s both}@keyframes fl{0%{transform:scale(.5)}30%{transform:scale(1.1,1.28) skewX(-6deg)}50%{transform:scale(.95,1.02) skewX(6deg)}72%{transform:scale(1.03,1.14) skewX(-3deg)}100%{transform:none}}}
