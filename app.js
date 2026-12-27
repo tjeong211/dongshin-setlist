@@ -159,7 +159,7 @@
   function moveNav(p) {
     const nav = $(".nav"), tabs = [...nav.querySelectorAll("a")], i = tabs.findIndex((a) => a.hash === "#" + p), was = tabs.findIndex((a) => a.getAttribute("aria-current"));
     if (i === was) return;
-    nav.classList.toggle("back", i < was);
+    nav.classList.toggle("left", i < was);
     nav.style.setProperty("--i", i);
     nameWidth(tabs[i]);
     tabs.forEach((a, n) => { n === i ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"); a.classList.toggle("go", n === i && was >= 0); });

@@ -133,10 +133,10 @@ body{padding-inline:max(24px,env(safe-area-inset-left));padding-top:calc(22px + 
 @media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}
 .nav a{transition:width .42s cubic-bezier(.3,1.15,.4,1),color .22s}.nav svg{transition:transform .42s cubic-bezier(.3,1.35,.4,1),scale .15s}.nav a:active svg{scale:.86}.nav span{transition:transform .42s cubic-bezier(.3,1.35,.4,1),opacity .25s}
 /* 가는 쪽 끝이 먼저 닿고 뒤쪽 끝이 따라옵니다 */
-.pill{transition:left .5s cubic-bezier(.5,0,.2,1.25),right .26s cubic-bezier(.3,.7,.3,1)}.nav.back .pill{transition:right .5s cubic-bezier(.5,0,.2,1.25),left .26s cubic-bezier(.3,.7,.3,1)}
+.pill{transition:left .5s cubic-bezier(.5,0,.2,1.25),right .26s cubic-bezier(.3,.7,.3,1)}.nav.left .pill{transition:right .5s cubic-bezier(.5,0,.2,1.25),left .26s cubic-bezier(.3,.7,.3,1)}
 .nav g,.nav path{transform-box:view-box;transform-origin:12px 12px}
 .nav .go .ln{animation:ln .45s both cubic-bezier(.3,1.5,.6,1)}.nav .go .ln:nth-child(2){animation-delay:.07s}.nav .go .ln:nth-child(3){animation-delay:.14s}@keyframes ln{0%{transform:translateX(-9px);opacity:0}}
 .nav .go .nt{transform-origin:14px 3px;animation:nt .75s both}@keyframes nt{0%,100%{transform:none}20%{transform:rotate(-20deg)}45%{transform:rotate(15deg)}70%{transform:rotate(-7deg)}}
 .nav .go .hs{transform-origin:12px 20px;animation:hs .6s both}@keyframes hs{0%,100%{transform:none}22%{transform:scale(1.16,.76)}50%{transform:translateY(-4px) scale(.92,1.12)}76%{transform:scale(1.06,.93)}}
-.nav .go .hd{animation:hd .75s both cubic-bezier(.4,0,.2,1.1)}@keyframes hd{0%{transform:rotate(-360deg)}}
+.nav .go .hand{animation:hd .75s both cubic-bezier(.4,0,.2,1.1)}@keyframes hd{0%{transform:rotate(-360deg)}}
 .nav .go .fl{transform-origin:12px 15px;animation:fl .85s both}@keyframes fl{0%{transform:scale(.5)}30%{transform:scale(1.1,1.28) skewX(-6deg)}50%{transform:scale(.95,1.02) skewX(6deg)}72%{transform:scale(1.03,1.14) skewX(-3deg)}100%{transform:none}}}
