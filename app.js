@@ -13,7 +13,7 @@
   };
   const ic = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
   const long = (k) => (k.length > 2 ? " long" : "");
-  const keyBox = (k, c = "") => `<span class="key${long(k || NONE)} ${c}">${esc(k || NONE)}</span>`;
+  const keyBox = (k) => `<span class="key${long(k || NONE)}">${esc(k || NONE)}</span>`;
   const korean = (d) => `${+d.slice(5, 7)}월 ${+d.slice(8)}일`;
   const color = (i) => "c" + ((i % 5) + 1);
 
@@ -96,7 +96,7 @@
     let n = 0;
     cur = Math.min(cur, items.length - 1);
     const s = items[cur];
-    const rows = shown().items.map((x) => { if (x.part) return `<li class="part">${esc(x.part)}</li>`; const i = n++; return `<li><button class="o" data-go="${i}" ${i === cur ? 'aria-current="true"' : ""}>${keyBox(x.key, color(i))}<span><b>${i + 1}. ${esc(x.title)}</b>${x.memo ? `<small>${esc(x.memo)}</small>` : ""}</span><span class="n">${esc(x.bpm || NONE)}<small>BPM</small></span></button></li>`; }).join("");
+    const rows = shown().items.map((x) => { if (x.part) return `<li class="part">${esc(x.part)}</li>`; const i = n++; return `<li><button class="o" data-go="${i}" ${i === cur ? 'aria-current="true"' : ""}><span class="key ${color(i)}">${i + 1}</span><span><b>${esc(x.title)}</b>${x.memo ? `<small>${esc(x.memo)}</small>` : ""}</span><span class="n">${esc(x.key || NONE)}<small>키</small></span><span class="n">${esc(x.bpm || NONE)}<small>BPM</small></span></button></li>`; }).join("");
     const mem = shown().members, ab = Object.entries(CONFIG.abbreviations || {});
     return `<div class="wk">${pdfButtons(shown())}<section class="now" aria-label="고른 곡"><div class="cov ${color(cur)}"><h2>${esc(s.title)}</h2><div class="hero"><div class="k${long(s.key || NONE)}">${esc(s.key || NONE)}</div>${CONFIG.saveUrl ? `<button class="b" data-bpm aria-label="BPM ${esc(s.bpm || NONE)}, 고치기">` : `<div class="b">`}${esc(s.bpm || NONE)}<small>BPM, 박자 ${esc(s.meter || NONE)}</small>${CONFIG.saveUrl ? "</button>" : "</div>"}</div></div>${s.memo ? `<p class="memo">${esc(s.memo)}</p>` : ""}<div class="bt"><button data-form aria-expanded="${formOpen}">${ic("open")}송폼 ${formOpen ? "접기" : "보기"}</button>${shown().retreat && s.pdf ? ext(s.pdf.view, "악보", "doc") : ""}${tube(s)}</div>${formOpen ? form(s) : ""}</section>
       <div class="col"><section class="side"><div class="sh"><h2>예배 순서</h2><button data-copy="set">카톡용 복사</button></div><ol>${rows}</ol></section>${mem?.length ? `<section class="side"><div class="sh"><h2>${esc(memberTitle())}</h2><button data-copy="mem">복사</button></div><dl>${mem.map(([p, names]) => `<div><dt>${esc(p)}</dt><dd>${names.split(/\s*,\s*/).map((n, i, all) => `<span>${esc(n)}${i < all.length - 1 ? "," : ""}</span>`).join(" ")}</dd></div>`).join("")}</dl></section>` : ""}${ab.length ? `<details class="side ab"><summary>송폼 약어 보기${ic("open")}</summary><dl>${ab.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join("")}</dl></details>` : ""}</div></div>`;
