@@ -80,12 +80,12 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 #plan .wh{gap:4px;margin-top:10px;font-size:17px;font-weight:500}#plan .wh li{padding:0;background:none;border-radius:0}
 
 .nav{position:fixed;z-index:3;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));width:min(560px,calc(100% - 24px));display:flex;background:var(--cd);border-radius:30px;padding:5px;box-shadow:0 8px 24px -8px #0009}
-/* 고른 탭은 넓어지며 이름이 나오고, 파란 배경이 물방울처럼 늘어나며 따라갑니다. --i는 고른 탭 번호, --l은 이름의 폭(app.js의 moveNav) */
-.nav{--i:2;--W:118px;--w:calc((100% - 10px - var(--W))/4)}
+/* 고른 탭은 넓어지며 그림 아래에 이름이 나오고, 파란 배경이 물방울처럼 늘어나며 따라갑니다. --i는 고른 탭 번호(app.js의 moveNav) */
+.nav{--i:2;--W:92px;--w:calc((100% - 10px - var(--W))/4)}
 .pill{position:absolute;z-index:-1;top:5px;bottom:5px;left:calc(5px + var(--i)*var(--w));right:calc(5px + (4 - var(--i))*var(--w));border-radius:26px;background:#3f51c4;box-shadow:0 6px 14px -6px #3f51c4aa}
 .nav a{position:relative;flex:none;width:calc((100% - var(--W))/4);height:58px;color:var(--mu);border-radius:26px;-webkit-tap-highlight-color:transparent}.nav [aria-current]{width:var(--W);color:#fff}
-.nav svg{position:absolute;left:calc(50% - 12px);top:17px;width:24px;height:24px;overflow:visible}.nav [aria-current] svg{transform:translateX(calc((var(--l,40)*-1.25px - 8px)/2)) scale(1.1)}
-.nav span{position:absolute;left:50%;top:20px;line-height:18px;font-size:14px;font-weight:700;white-space:nowrap;translate:-50% 0;opacity:0;transform:translateX(-6px) scale(.7)}.nav [aria-current] span{opacity:1;transform:translateX(16px) scale(1.25)}
+.nav svg{position:absolute;left:calc(50% - 12px);top:17px;width:24px;height:24px;overflow:visible}.nav [aria-current] svg{transform:translateY(-6px) scale(1.15)}
+.nav span{position:absolute;left:50%;top:39px;line-height:12px;font-size:8px;font-weight:700;white-space:nowrap;translate:-50% 0;opacity:0;transform:translateY(-8px) scale(.7)}.nav [aria-current] span{opacity:1;transform:none}
 #toast{position:fixed;z-index:9;left:50%;transform:translateX(-50%);bottom:calc(100px + env(safe-area-inset-bottom));width:max-content;max-width:calc(100% - 32px);background:var(--ink);color:var(--bg);font-weight:600;padding:12px 20px;border-radius:22px}
 /* 악보 화면 (embed) */
 #viewer{border:0;padding:0;margin:0;width:100vw;height:100dvh;max-width:none;max-height:none;background:var(--bg);color:var(--ink)}
