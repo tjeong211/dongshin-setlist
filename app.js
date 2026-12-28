@@ -107,10 +107,14 @@
   /* 화면 2: 곡 라이브러리 */
   const plain = (s) => s.toLowerCase().replace(/\s/g, "");
   const card = (s, info) => `<details data-title="${esc(s.title)}"><summary>${keyBox(s.key)}<span><b>${esc(s.title)}</b>${info}</span><span class="n">${esc(s.bpm || NONE)}<small>BPM</small></span>${ic("open")}</summary><div class="more"><small>박자 ${esc(s.meter || NONE)}</small>${form(s)}${s.pdf ? `<div class="bt">${ext(s.pdf.view, "악보 보기", "doc", "p")}${ext(s.pdf.download, "다운로드", "down")}</div>` : ""}<div class="bt">${tube(s)}</div></div></details>`;
+  // 넓은 화면에서는 왼쪽과 오른쪽을 따로 쌓아서, 한쪽 곡을 펼쳐도 다른 쪽이 움직이지 않습니다
+  const wide = matchMedia("(min-width:700px)");
+  wide.addEventListener("change", () => { if ($(".lib")) draw(); });
+  const lib = (cards) => `<div class="lib">${wide.matches ? [0, 1].map((side) => `<div>${cards.filter((_, i) => i % 2 === side).join("")}</div>`).join("") : cards.join("")}</div>`;
   function songList() {
     const hit = v.songs.filter((s) => plain(s.title + "\n" + s.artist).includes(plain(query)));
     if (!hit.length) return `<div class="msg">${query ? `'${esc(query)}'에 맞는 곡이 없습니다<small>곡명이나 아티스트 일부만 입력해 보세요.</small>` : "아직 등록된 곡이 없습니다"}</div>`;
-    return `<p class="cnt">${hit.length}곡</p><div class="lib">${hit.map((s) => card(s, `<small>${esc(s.artist || "아티스트 " + NONE)}</small><small>${s.last ? `마지막 ${s.last.slice(0, 4) === day.slice(0, 4) ? "" : s.last.slice(0, 4) + "년 "}${korean(s.last)}` : "부른 기록 없음"}</small>`)).join("")}</div>`;
+    return `<p class="cnt">${hit.length}곡</p>${lib(hit.map((s) => card(s, `<small>${esc(s.artist || "아티스트 " + NONE)}</small><small>${s.last ? `마지막 ${s.last.slice(0, 4) === day.slice(0, 4) ? "" : s.last.slice(0, 4) + "년 "}${korean(s.last)}` : "부른 기록 없음"}</small>`)))}`;
   }
   const library = () => `<label class="find">${ic("find")}<input id="q" type="search" placeholder="곡명, 아티스트 검색" aria-label="곡 검색" autocomplete="off" value="${esc(query)}"></label><div id="hits">${songList()}</div>`;
 
@@ -143,7 +147,7 @@
   function campSongs(t) {
     const all = new Map();
     t.services.forEach((s) => s.items.forEach((x) => { if (x.title) all.has(x.title) ? all.get(x.title).at.push([s, x]) : all.set(x.title, { ...x, at: [[s, x]] }); }));
-    return `<p class="cnt">${all.size}곡</p><div class="lib">${[...all.values()].map((x) => card({ ...x, form: x.form.length ? x.form : x.at.map((a) => a[1].form).find((f) => f.length) || [] }, `<small>${x.at.map(([s, y]) => esc(s.name + (y.key !== x.key ? ` (${y.key})` : ""))).join(", ")}</small>`)).join("")}</div>`;
+    return `<p class="cnt">${all.size}곡</p>${lib([...all.values()].map((x) => card({ ...x, form: x.form.length ? x.form : x.at.map((a) => a[1].form).find((f) => f.length) || [] }, `<small>${x.at.map(([s, y]) => esc(s.name + (y.key !== x.key ? ` (${y.key})` : ""))).join(", ")}</small>`)))}`;
   }
 
   /* 악보 화면: sheetMusicMode가 "embed"일 때만 씁니다 */
