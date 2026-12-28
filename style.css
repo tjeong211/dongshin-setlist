@@ -70,6 +70,7 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .pg h2{font-size:18px;font-weight:700;padding:16px 4px 8px}.pg>ul{display:grid;gap:10px}
 .set{padding:16px}.set h3{font-size:21px;font-weight:800;display:flex;justify-content:space-between;gap:10px;padding-bottom:10px}.set h3 span{font-size:17px;font-weight:600;color:var(--mu)}
 .set ol{display:grid;gap:7px}.set ol li{display:grid;grid-template-columns:44px 1fr;gap:11px;align-items:center;font-size:18px;font-weight:600}.pg .key{width:44px;height:38px;border-radius:11px;font-size:18px}.pg .key.long{font-size:13px}
+.set .bt{margin-top:12px}.set .bt>*{background:var(--soft)}
 .see,.back{display:inline-flex;align-items:center;gap:4px;min-height:44px;font-size:17px;font-weight:600;color:var(--act)}.see{margin:8px 0 -8px}.see svg,.back svg{width:18px;height:18px}
 .back{padding-right:12px;margin-bottom:6px}
 /* 수련회 */

@@ -39,8 +39,9 @@
   const tube = (s) => (s.youtube ? [s.youtube, ...(s.more || [])].map((u, i) => ext(u, "유튜브" + (i ? " " + (i + 1) : ""), "play")).join("") : `<span class="none">유튜브 ${NONE}</span>`);
   function pdfButtons(w) {
     if (w.retreat && !w.pdf && !w.pdfProblem && w.items.some((x) => x.pdf)) return ""; // 곡마다 악보 버튼이 있습니다
-    if (!w.pdf) return `<div class="bt pdf"><span class="none">${w.pdfProblem ? "악보 링크 확인 필요" : w.date < day ? "악보 없음" : "악보 준비 중"}</span></div>`;
-    return `<div class="bt pdf">${embed ? `<button class="p" data-view>${ic("doc")}악보 보기</button>` : ext(w.pdf.view, "악보 보기", "doc", "p")}${ext(w.pdf.download, "다운로드", "down")}</div>`;
+    const video = w.video ? ext(w.video, "모니터 영상", "play") : "";
+    if (!w.pdf) return `<div class="bt pdf">${video}<span class="none">${w.pdfProblem ? "악보 링크 확인 필요" : w.date < day ? "악보 없음" : "악보 준비 중"}</span></div>`;
+    return `<div class="bt pdf">${embed ? `<button class="p" data-view>${ic("doc")}악보 보기</button>` : ext(w.pdf.view, "악보 보기", "doc", "p")}${ext(w.pdf.download, "다운로드", "down")}</div>${video && `<div class="bt pdf">${video}</div>`}`;
   }
 
   /* 카톡에 붙여넣을 글: 팀에서 쓰던 모양 그대로 */
@@ -73,7 +74,7 @@
   /* 홈: 이번 주 플리와 소식 */
   const near = (d) => { const n = DATA.daysBetween(day, d); return n < 0 ? "지난 연습" : n === 0 ? "오늘" : n === 1 ? "내일" : n + "일 뒤"; };
   function home() {
-    const w = v.week, p = v.practices[0], soon = p && DATA.daysBetween(day, p.date), list = w && playlist(), n = w ? songs().length : 0;
+    const w = v.week, p = v.practices[0], soon = p && DATA.daysBetween(day, p.date), list = w && playlist(), n = w ? songs().length : 0, seen = v.past.find((s) => s.video);
     // 한 줄에 세 곡. 남는 곡은 마지막 줄을 채우고, 네 곡이면 두 줄로 나눕니다
     const wide = (i) => (n === 4 || (n % 3 === 2 && i >= n - 2) ? " two" : n % 3 === 1 && i === n - 1 ? " one" : "");
     const tile = (x, i) => { const id = videoId(x.youtube), c = `${color(i)}${wide(i)}`; return id ? `<a class="${c}" href="${esc(x.youtube)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(x.title)} 듣기"><b>${esc(x.title)}</b><img src="https://i.ytimg.com/vi/${id}/mqdefault.jpg" alt="" referrerpolicy="no-referrer"><i>${ic("play")}</i></a>` : `<div class="${c}"><b>${esc(x.title)}</b></div>`; };
@@ -85,6 +86,7 @@
     const rows = [
       p && `<li><i class="c2">${ic("cal")}</i><span><b>${soon < 2 ? near(p.date) : soon < 7 ? DATA.weekday(p.date) + "요일에" : korean(p.date) + "에"} 연습이 있어요</b><small>${esc([p.time || "시간 " + NONE, p.place].filter(Boolean).join(", "))}</small></span><button data-plan>${near(p.date)}</button></li>`,
       w?.pdf && `<li><i class="c1">${ic("doc")}</i><span><b>악보가 올라왔어요</b><small>${dayName(w.date)}</small></span>${embed ? "<button data-view>보기</button>" : `<a href="${esc(w.pdf.view)}" target="_blank" rel="noopener noreferrer" aria-label="악보 보기">보기</a>`}</li>`,
+      seen && DATA.daysBetween(seen.date, day) < 14 && `<li><i class="c4">${ic("play")}</i><span><b>모니터 영상이 올라왔어요</b><small>${dayName(seen.date)}</small></span><a href="${esc(seen.video)}" target="_blank" rel="noopener noreferrer" aria-label="모니터 영상 보기">보기</a></li>`,
     ].filter(Boolean);
     return `<div class="home">${album}<section class="news"><h2>소식</h2>${v.notices.map((x) => `<div class="pin"><p>${ic("mega")}공지</p><b>${esc(x.text)}</b></div>`).join("")}${rows.length ? `<ul>${rows.join("")}</ul>` : v.notices.length ? "" : '<div class="msg">새 소식이 없습니다</div>'}</section></div>`;
   }
@@ -122,7 +124,7 @@
     if (!open.includes(month)) month = "";
     const label = (m) => `${m.slice(0, 4) === day.slice(0, 4) ? "" : m.slice(0, 4) + "년 "}${+m.slice(5)}월`;
     const more = older.length ? `<button data-old aria-expanded="${showOld}">${showOld ? "− 이전 달 접기" : "+ 이전 달"}</button>` : "";
-    return `<div class="chips" role="group" aria-label="달 고르기">${["", ...open].map((m) => `<button data-month="${m}" aria-pressed="${m === month}">${m ? label(m) : "모든 셋리스트"}</button>`).join("")}${more}</div>${(month ? [month] : open).map((m) => `<section class="pg"><h2>${m.slice(0, 4)}년 ${+m.slice(5)}월</h2><ul>${v.past.filter((s) => s.date.startsWith(m)).map((s) => `<li class="set"><h3>${korean(s.date)} (${DATA.weekday(s.date)})<span>인도 ${esc(s.leader || NONE)}</span></h3><ol>${s.items.filter((x) => x.title).map((x) => `<li>${keyBox(x.key)}${esc(x.title)}</li>`).join("")}</ol><a class="see" href="#past/${s.date}" aria-label="${korean(s.date)} 자세히 보기">자세히 보기${ic("r")}</a></li>`).join("")}</ul></section>`).join("")}`;
+    return `<div class="chips" role="group" aria-label="달 고르기">${["", ...open].map((m) => `<button data-month="${m}" aria-pressed="${m === month}">${m ? label(m) : "모든 셋리스트"}</button>`).join("")}${more}</div>${(month ? [month] : open).map((m) => `<section class="pg"><h2>${m.slice(0, 4)}년 ${+m.slice(5)}월</h2><ul>${v.past.filter((s) => s.date.startsWith(m)).map((s) => `<li class="set"><h3>${korean(s.date)} (${DATA.weekday(s.date)})<span>인도 ${esc(s.leader || NONE)}</span></h3><ol>${s.items.filter((x) => x.title).map((x) => `<li>${keyBox(x.key)}${esc(x.title)}</li>`).join("")}</ol>${s.video ? `<div class="bt">${ext(s.video, "모니터 영상", "play")}</div>` : ""}<a class="see" href="#past/${s.date}" aria-label="${korean(s.date)} 자세히 보기">자세히 보기${ic("r")}</a></li>`).join("")}</ul></section>`).join("")}`;
   }
 
   /* 화면 4: 수련회 */

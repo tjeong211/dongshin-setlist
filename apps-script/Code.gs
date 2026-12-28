@@ -20,8 +20,9 @@ const RETREAT_TABS = {
 };
 const BEGAN = Date.now(); // 한 번에 6분까지만 실행되므로, 오래 걸리는 일은 다음 번으로 넘깁니다
 const PAGE_URL = "https://tjeong211.github.io/dongshin-setlist/"; // 알림을 누르면 열리는 주소
+const VIDEO_CHANNEL = "UCx1dpXxe_tQwFRy8ueDP5KA"; // 매주 "[주일 찬양] 12/20/2026" 영상이 올라오는 유튜브 채널(@dongshinyam)
 const PUSH_APP = "6c91d7a3-5117-44af-97ce-f4f517a5d685"; // OneSignal App ID. config.js의 pushAppId와 같은 글자. 비워 두면 알림을 보내지 않습니다
-const NOT_MEMBER = ["날짜", "악보 PDF", "찬양 플리"]; // '주간 정보'에서 멤버가 아닌 칸
+const NOT_MEMBER = ["날짜", "악보 PDF", "찬양 플리", "모니터 영상"]; // '주간 정보'에서 멤버가 아닌 칸
 const GUIDE = [
   "1. 아래 폴더의 '예시 문서'를 복사(파일 → 사본 만들기)해서 같은 폴더에 두고, 제목을 예배 날짜로 바꿉니다. (예: 122726) 지난주 문서를 복사해도 됩니다.",
   "2. 곡마다 '제목(키)' 또는 '제목(키, BPM)'을 쓰고 바로 아래에 송폼을 적습니다. 곡 사이는 한 줄 띄웁니다. 사도신경 같은 순서는 한 줄로 적습니다.",
@@ -148,7 +149,7 @@ function sync() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) return; // 다른 실행이 아직 끝나지 않았습니다
   const problems = [];
-  for (const step of [tidyFolders, linkScores, importDocs, importRetreats, sendNews, ...(otherChannel() ? [] : [updatePlaylist]), splitScores, splitRetreats]) { // 하나에 문제가 있어도 나머지는 합니다
+  for (const step of [tidyFolders, linkScores, importDocs, importRetreats, sendNews, linkVideos, ...(otherChannel() ? [] : [updatePlaylist]), splitScores, splitRetreats]) { // 하나에 문제가 있어도 나머지는 합니다
     try { step(); SpreadsheetApp.flush(); } catch (e) { problems.push(e.message); }
   }
   lock.releaseLock();
@@ -934,6 +935,32 @@ function playlistName(k) {
   return `${+k.slice(0, 2)}월 ${+k.slice(2, 4)}일 ${d ? "일월화수목금토"[d] + "요일" : "주일"} 찬양 플리`;
 }
 
+/* ---------- 모니터 영상 ---------- */
+
+// 채널에 새로 올라온 영상 가운데 제목이 "[주일 찬양] 12/20/2026"인 것을 '주간 정보'의 그 날짜 줄에 적습니다.
+// 셋리스트에 있는 최근 두 달 예배만 찾고, 이미 적힌 칸은 고치지 않습니다. 다른 영상으로 바꾸려면 칸을 직접 고칩니다.
+function linkVideos() {
+  if (typeof YouTube === "undefined") return;
+  const week = readTab("주간 정보"), at = week.at("모니터 영상"), day = (n) => Utilities.formatDate(new Date(Date.now() - n * 864e5), TIME_ZONE, "yyyy-MM-dd");
+  const has = new Set(week.rows.filter((r) => at >= 0 && norm(r[at])).map((r) => dateKey(r[0])));
+  const need = new Set(readTab("셋리스트").rows.map((r) => dateKey(r[0])).filter((k) => k && !has.has(k) && isoDate(k) <= day(0) && isoDate(k) >= day(60)));
+  if (!need.size) return;
+  const uploads = YouTube.PlaylistItems.list("snippet", { playlistId: VIDEO_CHANNEL.replace(/^UC/, "UU"), maxResults: 50 }).items || [];
+  for (const { snippet } of uploads) {
+    const m = norm(snippet.title).match(/^\[\s*주일\s*찬양\s*\]\s*(\d{1,2})\/(\d{1,2})\/(?:20)?(\d{2})(?!\d)/), k = m && m[1].padStart(2, "0") + m[2].padStart(2, "0") + m[3];
+    if (!need.delete(k)) continue; // 같은 날짜가 둘이면 가장 최근에 올린 것
+    const row = weekRow(k), c = videoColumn();
+    week.sheet.getRange(row, c).setValue("https://youtu.be/" + snippet.resourceId.videoId);
+  }
+}
+
+function videoColumn() {
+  const week = readTab("주간 정보"), c = week.at("모니터 영상");
+  if (c >= 0) return c + 1;
+  week.sheet.getRange(1, week.head.length + 1).setValue("모니터 영상").setFontWeight("bold");
+  return week.head.length + 1;
+}
+
 /* ---------- 새 소식 알림 (OneSignal) ---------- */
 
 const NEWS = { // 이번에 새로 올라온 것 → 알림 글
@@ -981,7 +1008,7 @@ function push(text) {
   const answer = UrlFetchApp.fetch("https://api.onesignal.com/notifications", {
     method: "post", contentType: "application/json", muteHttpExceptions: true,
     headers: { Authorization: "Key " + PropertiesService.getScriptProperties().getProperty("pushKey") },
-    payload: JSON.stringify({ app_id: PUSH_APP, target_channel: "push", filters: [{ field: "session_count", relation: ">", value: "0" }], headings: { en: "동신 찬양팀" }, contents: { en: text }, web_url: PAGE_URL }),
+    payload: JSON.stringify({ app_id: PUSH_APP, target_channel: "push", filters: [{ field: "session_count", relation: ">", value: "0" }], headings: { en: "동신 청년부 찬양팀" }, contents: { en: text }, web_url: PAGE_URL }),
   });
   const code = answer.getResponseCode(), body = answer.getContentText();
   if (code >= 300) throw new Error(`알림을 보내지 못했습니다 (${code}): ${body.slice(0, 300)}`);
