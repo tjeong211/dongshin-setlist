@@ -8,6 +8,7 @@
     doc: '<path d="M14 3H6v18h12V7zM14 3v4h4M9 12h6M9 16h6"/>', down: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>', cal: '<path d="M4 6h16v14H4zM4 10.5h16M8.5 3.5V8M15.5 3.5V8"/>', play: '<path d="M7 4.5v15l12-7.5z"/>',
     find: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>', open: '<path d="m5 9 7 7 7-7"/>', l: '<path d="m15 5-7 7 7 7"/>', r: '<path d="m9 5 7 7-7 7"/>', tl: '<path d="M16 5v14L6 12z"/>', tr: '<path d="M8 5v14l10-7z"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
     mega: '<path d="M4 10v4h4l9 5V5l-9 5zM20 10v4"/>',
+    note: '<path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>',
     bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4"/>',
     moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/>', sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M5 19l1.4-1.4M17.6 6.4 19 5"/>',
   };
@@ -106,7 +107,11 @@
 
   /* 화면 2: 곡 라이브러리 */
   const plain = (s) => s.toLowerCase().replace(/\s/g, "");
-  const card = (s, info) => `<details data-title="${esc(s.title)}"><summary>${keyBox(s.key)}<span><b>${esc(s.title)}</b>${info}</span><span class="n">${esc(s.bpm || NONE)}<small>BPM</small></span>${ic("open")}</summary><div class="more"><small>박자 ${esc(s.meter || NONE)}</small>${form(s)}${s.pdf ? `<div class="bt">${ext(s.pdf.view, "악보 보기", "doc", "p")}${ext(s.pdf.download, "다운로드", "down")}</div>` : ""}<div class="bt">${tube(s)}</div></div></details>`;
+  // 적히지 않은 것은 '미정'이라고 쓰지 않고 숨깁니다
+  const card = (s, info) => {
+    const more = [s.meter && `<small>박자 ${esc(s.meter)}</small>`, s.form.length && form(s), s.pdf && `<div class="bt">${ext(s.pdf.view, "악보 보기", "doc", "p")}${ext(s.pdf.download, "다운로드", "down")}</div>`, s.youtube && `<div class="bt">${tube(s)}</div>`].filter(Boolean);
+    return `<details data-title="${esc(s.title)}"><summary>${s.key ? keyBox(s.key) : `<span class="key">${ic("note")}</span>`}<span><b>${esc(s.title)}</b>${info}</span><span class="n">${s.bpm ? `${esc(s.bpm)}<small>BPM</small>` : ""}</span>${ic("open")}</summary><div class="more">${more.join("") || "<small>아직 적힌 내용이 없습니다</small>"}</div></details>`;
+  };
   // 넓은 화면에서는 왼쪽과 오른쪽을 따로 쌓아서, 한쪽 곡을 펼쳐도 다른 쪽이 움직이지 않습니다
   const wide = matchMedia("(min-width:700px)");
   wide.addEventListener("change", () => { if ($(".lib")) draw(); });
@@ -114,7 +119,7 @@
   function songList() {
     const hit = v.songs.filter((s) => plain(s.title + "\n" + s.artist).includes(plain(query)));
     if (!hit.length) return `<div class="msg">${query ? `'${esc(query)}'에 맞는 곡이 없습니다<small>곡명이나 아티스트 일부만 입력해 보세요.</small>` : "아직 등록된 곡이 없습니다"}</div>`;
-    return `<p class="cnt">${hit.length}곡</p>${lib(hit.map((s) => card(s, `<small>${esc(s.artist || "아티스트 " + NONE)}</small><small>${s.last ? `마지막 ${s.last.slice(0, 4) === day.slice(0, 4) ? "" : s.last.slice(0, 4) + "년 "}${korean(s.last)}` : "부른 기록 없음"}</small>`)))}`;
+    return `<p class="cnt">${hit.length}곡</p>${lib(hit.map((s) => card(s, `${s.artist ? `<small>${esc(s.artist)}</small>` : ""}<small>${s.last ? `마지막 ${s.last.slice(0, 4) === day.slice(0, 4) ? "" : s.last.slice(0, 4) + "년 "}${korean(s.last)}` : "부른 기록 없음"}</small>`)))}`;
   }
   const library = () => `<label class="find">${ic("find")}<input id="q" type="search" placeholder="곡명, 아티스트 검색" aria-label="곡 검색" autocomplete="off" value="${esc(query)}"></label><div id="hits">${songList()}</div>`;
 
