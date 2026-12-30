@@ -149,6 +149,7 @@ function sync() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) return; // 다른 실행이 아직 끝나지 않았습니다
   const problems = [];
+  console.log("스크립트 16번으로 시작합니다.");
   for (const step of [tidyFolders, linkScores, importDocs, importRetreats, sendNews, sendChanges, sendNotices, linkVideos, ...(otherChannel() ? [] : [updatePlaylist]), splitScores, splitRetreats, splitLibrary]) { // 하나에 문제가 있어도 나머지는 합니다
     try { step(); SpreadsheetApp.flush(); } catch (e) { problems.push(e.message); }
   }
@@ -261,18 +262,24 @@ function splitLibrary() {
 
 // 파일이나 곡이 바뀌었을 때만 나눕니다. 세 번 실패하면 6시간에 한 번만 다시 해 봅니다
 function splitOnce(prop, k, file, songs, link, library) {
-  if (Date.now() - BEGAN > 150000) return [];
+  const say = (text) => console.log(`${file.getName()}: ${text}`); // 실행 로그에서 어디까지 했는지 볼 수 있게 합니다
+  if (Date.now() - BEGAN > 150000) { say("시간이 모자라 다음 번에 합니다."); return []; }
   const titles = songs.map((x) => x.title);
-  const props = PropertiesService.getScriptProperties(), stamp = ["v2", file.getId(), file.getLastUpdated().getTime(), ...(library ? [mark(titles.join("\n"))] : titles)].join(" ");
-  const [old, tries, at] = (props.getProperty(prop) || "").split("\n"), turn = old === stamp ? tries : "0";
-  if (turn === "ok" || (+turn >= 3 && Date.now() - (+at || 0) < 216e5)) return [];
+  const props = PropertiesService.getScriptProperties(), stamp = [library ? "v3" : "v2", file.getId(), file.getLastUpdated().getTime(), ...(library ? [mark(titles.join("\n"))] : titles)].join(" ");
+  const [old, tries, at, why] = (props.getProperty(prop) || "").split("\n"), turn = old === stamp ? tries : "0";
+  if (turn === "ok") return [];
+  if (+turn >= 3 && Date.now() - (+at || 0) < 216e5) { say(`세 번 실패해 6시간에 한 번만 다시 합니다. 이유: ${why || "적힌 내용 없음"}`); return []; }
   props.setProperty(prop, `${stamp}\n${+turn + 1}\n${Date.now()}`);
   try {
     const missing = splitScore(k, file, songs, link, library);
     props.setProperty(prop, stamp + "\n" + (missing ? "ok" : turn)); // 시간이 모자라면 다음 번에 이어서 합니다
+    say(missing ? `${songs.length - missing.length}곡을 나눴습니다.` : "시간이 모자라 다음 번에 이어서 합니다.");
     if (library) return missing && missing.length === songs.length ? [`'${file.getName()}'에서 곡 라이브러리에 있는 곡을 찾지 못했습니다.`] : [];
     return missing && missing.length ? [`${k} 악보에서 제목을 찾지 못한 곡: ${missing.join(", ")}`] : [];
-  } catch (e) { return [`${library ? file.getName() : k} 곡별 악보: ${e.message}`]; }
+  } catch (e) {
+    props.setProperty(prop, `${stamp}\n${+turn + 1}\n${Date.now()}\n${String(e.message).replace(/\s+/g, " ").slice(0, 300)}`);
+    return [`${library ? file.getName() : k} 곡별 악보: ${e.message}`];
+  }
 }
 
 function splitScore(k, file, songs, link, library) {
