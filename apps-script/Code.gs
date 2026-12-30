@@ -34,7 +34,7 @@ const GUIDE = [
 const FIRST_WEEK = null;
 
 function onOpen() {
-  SpreadsheetApp.getUi().createMenu("찬양팀").addItem("문서와 악보 지금 가져오기", "syncNow").addItem("BPM 수정 비밀번호 정하기", "setPassword")
+  SpreadsheetApp.getUi().createMenu("찬양팀").addItem("문서와 악보 지금 가져오기", "syncNow").addItem("BPM 수정 비밀번호 정하기", "setPassword").addItem("인도자 비밀번호 정하기", "setLeader")
     .addSeparator().addItem("알림 열쇠 넣기", "setPushKey").addItem("시험 알림 보내기", "testPush").addToUi();
 }
 
@@ -1107,20 +1107,31 @@ function testPush() {
   catch (e) { ui.alert(e.message); }
 }
 
-/* ---------- 페이지에서 BPM 고치기 (웹 앱) ---------- */
+/* ---------- 앱에서 부르는 곳 (웹 앱) ---------- */
 
-function setPassword() {
-  const ui = SpreadsheetApp.getUi(), answer = ui.prompt("BPM 수정 비밀번호", "페이지에서 BPM을 고칠 때 쓸 팀 비밀번호를 6자 이상으로 정해 주세요. 다른 곳에서 쓰는 비밀번호는 쓰지 마세요.", ui.ButtonSet.OK_CANCEL);
+function setPassword() { askPassword("password", "BPM 수정 비밀번호", "페이지에서 BPM을 고칠 때 쓸 팀 비밀번호를"); }
+function setLeader() { askPassword("leader", "인도자 비밀번호", "인도자가 악보 필기를 팀에 공유할 때 쓸 비밀번호를"); }
+function askPassword(prop, title, what) {
+  const ui = SpreadsheetApp.getUi(), props = PropertiesService.getScriptProperties(), answer = ui.prompt(title, what + " 6자 이상으로 정해 주세요. 다른 곳에서 쓰는 비밀번호는 쓰지 마세요.", ui.ButtonSet.OK_CANCEL);
   const word = answer.getResponseText().trim();
   if (answer.getSelectedButton() !== ui.Button.OK) return;
   if (word.length < 6) { ui.alert("6자 이상으로 다시 정해 주세요."); return; }
-  PropertiesService.getScriptProperties().setProperty("password", word);
+  if (word === props.getProperty(prop === "leader" ? "password" : "leader")) { ui.alert("BPM 수정 비밀번호와 인도자 비밀번호는 서로 다르게 정해 주세요."); return; }
+  props.setProperty(prop, word);
   ui.alert("비밀번호를 정했습니다.");
+}
+
+// 틀리면 까닭을 돌려주고, 맞으면 아무것도 돌려주지 않습니다. 20번 틀리면 10분 동안 막습니다
+function wrongPassword(prop, password) {
+  const word = PropertiesService.getScriptProperties().getProperty(prop), cache = CacheService.getScriptCache(), key = prop === "leader" ? "wrongLeader" : "wrong", wrong = +(cache.get(key) || 0);
+  if (!word) return { error: "시트 메뉴 '찬양팀'에서 비밀번호를 먼저 정해 주세요." };
+  if (wrong >= 20) return { error: "비밀번호가 여러 번 틀렸습니다. 10분 뒤 다시 해 주세요." };
+  if (String(password || "").trim() !== word) { cache.put(key, String(wrong + 1), 600); return { error: "비밀번호가 맞지 않습니다.", password: true }; }
 }
 
 function doPost(e) {
   let answer;
-  try { answer = saveBpm(JSON.parse(e.postData.contents)); }
+  try { const sent = JSON.parse(e.postData.contents); answer = sent.ink ? saveInk(sent) : saveBpm(sent); }
   catch (error) { console.error(error); answer = { error: "저장하지 못했습니다. 잠시 뒤 다시 눌러 주세요." }; }
   return ContentService.createTextOutput(JSON.stringify(answer)).setMimeType(ContentService.MimeType.JSON);
 }
@@ -1128,7 +1139,7 @@ function doPost(e) {
 // 앱에서 악보를 열 때 PDF를 보내 줍니다. 누구나 부를 수 있는 주소이므로 시트의 '악보 PDF' 칸에 적힌 파일만 보내고, 드라이브의 다른 파일은 보내지 않습니다
 function doGet(e) {
   let answer;
-  try { answer = getScore((e && e.parameter) || {}); }
+  try { const sent = (e && e.parameter) || {}; answer = sent.ink ? getInk(sent) : getScore(sent); }
   catch (error) { console.error(error); answer = { error: "악보를 가져오지 못했습니다. 잠시 뒤 다시 열어 주세요." }; }
   return ContentService.createTextOutput(JSON.stringify(answer)).setMimeType(ContentService.MimeType.JSON);
 }
@@ -1136,7 +1147,7 @@ function doGet(e) {
 // have: 기기에 저장해 둔 악보가 고쳐진 때. 그대로면 파일을 다시 보내지 않습니다
 function getScore({ score, have }) {
   const id = String(score || "");
-  if (!/^[\w-]{10,}$/.test(id) || !scoreIds().has(id)) return { error: "시트에 연결된 악보가 아닙니다." };
+  if (!isScore(id)) return { error: "시트에 연결된 악보가 아닙니다." };
   const file = DriveApp.getFileById(id), at = String(file.getLastUpdated().getTime());
   if (file.isTrashed() || file.getMimeType() !== "application/pdf") return { error: "악보 파일이 없거나 PDF가 아닙니다." };
   if (have === at) return { ok: true, at, same: true };
@@ -1144,6 +1155,7 @@ function getScore({ score, have }) {
   return { ok: true, at, data: Utilities.base64Encode(file.getBlob().getBytes()) };
 }
 
+const isScore = (id) => /^[\w-]{10,}$/.test(id) && scoreIds().has(id);
 function scoreIds() {
   const ids = new Set();
   for (const name of ["주간 정보", "곡 라이브러리", "수련회 예배", "수련회 콘티"]) {
@@ -1154,12 +1166,55 @@ function scoreIds() {
   return ids;
 }
 
+/* ---------- 인도자 필기 공유 ---------- */
+
+// 인도자가 공유한 필기를 악보마다 파일 하나로 '인도자 필기' 폴더에 둡니다. 멤버의 필기는 여기로 오지 않습니다.
+// 스크립트 속성 'ink 악보ID'에 { file: 파일 ID, at: 공유한 때 }를 적어 둡니다
+const inkFolder = () => innerFolder("inkFolder", "인도자 필기");
+const inkInfo = (id) => JSON.parse(PropertiesService.getScriptProperties().getProperty("ink " + id) || "null") || { at: "" };
+
+function getInk({ ink, have }) {
+  const id = String(ink || "");
+  if (!isScore(id)) return { error: "시트에 연결된 악보가 아닙니다." };
+  const { file, at } = inkInfo(id);
+  if (have === at) return { ok: true, at, same: true };
+  return { ok: true, at, ink: at ? JSON.parse(DriveApp.getFileById(file).getBlob().getDataAsString("UTF-8")) : [] };
+}
+
+// base: 이 기기가 마지막으로 공유한 때. 그 뒤에 다른 기기에서 공유한 필기가 있으면 덮어쓰지 않고 먼저 묻습니다
+function saveInk({ ink, pages, base, password }) {
+  const no = wrongPassword("leader", password), id = String(ink || "");
+  if (no) return no;
+  if (!isScore(id)) return { error: "시트에 연결된 악보가 아닙니다." };
+  const clean = cleanInk(pages);
+  if (!clean) return { error: "필기가 너무 많거나 읽을 수 없어 공유하지 못했습니다." };
+  const lock = LockService.getDocumentLock();
+  lock.waitLock(10000);
+  try {
+    const old = inkInfo(id), at = String(Date.now()), text = JSON.stringify(clean);
+    if (old.at && old.at !== String(base || "")) return { conflict: true, at: old.at };
+    let file = null;
+    try { file = old.file && DriveApp.getFileById(old.file); if (file && file.isTrashed()) file = null; } catch (e) {} // 파일을 지웠으면 새로 만듭니다
+    if (file) file.setContent(text);
+    else file = inkFolder().createFile(DriveApp.getFileById(id).getName().replace(/\.pdf$/i, "") + " 필기.json", text, "application/json");
+    PropertiesService.getScriptProperties().setProperty("ink " + id, JSON.stringify({ file: file.getId(), at }));
+    return { ok: true, at };
+  } finally { lock.releaseLock(); }
+}
+
+// 정해진 모양의 획만 남깁니다
+function cleanInk(pages) {
+  if (!Array.isArray(pages) || pages.length > 300 || JSON.stringify(pages).length > 5e6) return null;
+  const num = (n) => typeof n === "number" && isFinite(n);
+  return pages.map((p) => (Array.isArray(p) ? p : []).filter((s) => s && (s.t === "pen" || s.t === "hl") && /^#[0-9a-f]{6}$/i.test(s.c) && num(s.w) && s.w > 0 && s.w < 100 && Array.isArray(s.p) && s.p.length && s.p.length % 3 === 0 && s.p.every(num)).map(({ t, c, w, p: at }) => ({ t, c, w, p: at, done: true })));
+}
+
+/* ---------- BPM 고치기 ---------- */
+
 // 이미 있는 곡의 BPM 칸만 고칠 수 있습니다
 function saveBpm({ title, bpm, password }) {
-  const word = PropertiesService.getScriptProperties().getProperty("password"), cache = CacheService.getScriptCache(), wrong = +(cache.get("wrong") || 0);
-  if (!word) return { error: "시트 메뉴 '찬양팀'에서 비밀번호를 먼저 정해 주세요." };
-  if (wrong >= 20) return { error: "비밀번호가 여러 번 틀렸습니다. 10분 뒤 다시 해 주세요." };
-  if (String(password || "").trim() !== word) { cache.put("wrong", String(wrong + 1), 600); return { error: "비밀번호가 맞지 않습니다.", password: true }; }
+  const no = wrongPassword("password", password);
+  if (no) return no;
   if (!/^\d{2,3}$/.test(bpm) || +bpm < 40 || +bpm > 220) return { error: "BPM은 40부터 220까지 넣을 수 있습니다." };
   const lib = readTab("곡 라이브러리"), i = lib.rows.findIndex((r) => same(r[lib.at("곡명")]) === same(title));
   if (!same(title) || i < 0) return { error: "곡 라이브러리에 없는 곡입니다." };
