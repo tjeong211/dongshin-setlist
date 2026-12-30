@@ -18,6 +18,7 @@ const RETREAT_TABS = {
   "수련회 예배": [["날짜", 110], ["수련회", 200], ["예배", 120], ["시간", 110], ["인도자", 110], ["악보 PDF", 260], ["찬양 플리", 260], ["드럼", 110], ["피아노", 110], ["세컨", 110], ["일렉", 110], ["베이스", 110], ["보컬", 320]],
   "수련회 연습": [["날짜", 110], ["수련회", 200], ["시간", 220], ["내용", 400]],
 };
+const VERSION = "17"; // 스크립트 번호. 실행 로그 첫 줄에 나옵니다
 const BEGAN = Date.now(); // 한 번에 6분까지만 실행되므로, 오래 걸리는 일은 다음 번으로 넘깁니다
 const PAGE_URL = "https://tjeong211.github.io/dongshin-setlist/"; // 알림을 누르면 열리는 주소
 const VIDEO_CHANNEL = "UCx1dpXxe_tQwFRy8ueDP5KA"; // 매주 "[주일 찬양] 12/20/2026" 영상이 올라오는 유튜브 채널(@dongshinyam)
@@ -149,7 +150,7 @@ function sync() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) return; // 다른 실행이 아직 끝나지 않았습니다
   const problems = [];
-  console.log("스크립트 16번으로 시작합니다.");
+  console.log(`스크립트 ${VERSION}번으로 시작합니다.`);
   for (const step of [tidyFolders, linkScores, importDocs, importRetreats, sendNews, sendChanges, sendNotices, linkVideos, ...(otherChannel() ? [] : [updatePlaylist]), splitScores, splitRetreats, splitLibrary]) { // 하나에 문제가 있어도 나머지는 합니다
     try { step(); SpreadsheetApp.flush(); } catch (e) { problems.push(e.message); }
   }
@@ -266,18 +267,18 @@ function splitOnce(prop, k, file, songs, link, library) {
   if (Date.now() - BEGAN > 150000) { say("시간이 모자라 다음 번에 합니다."); return []; }
   const titles = songs.map((x) => x.title);
   const props = PropertiesService.getScriptProperties(), stamp = [library ? "v3" : "v2", file.getId(), file.getLastUpdated().getTime(), ...(library ? [mark(titles.join("\n"))] : titles)].join(" ");
-  const [old, tries, at, why] = (props.getProperty(prop) || "").split("\n"), turn = old === stamp ? tries : "0";
+  const [old, tries, at, why, by] = (props.getProperty(prop) || "").split("\n"), turn = old === stamp && (tries === "ok" || by === VERSION) ? tries : "0"; // 예전 스크립트에서 실패한 것은 세지 않습니다
   if (turn === "ok") return [];
   if (+turn >= 3 && Date.now() - (+at || 0) < 216e5) { say(`세 번 실패해 6시간에 한 번만 다시 합니다. 이유: ${why || "적힌 내용 없음"}`); return []; }
-  props.setProperty(prop, `${stamp}\n${+turn + 1}\n${Date.now()}`);
+  props.setProperty(prop, `${stamp}\n${+turn + 1}\n${Date.now()}\n\n${VERSION}`);
   try {
     const missing = splitScore(k, file, songs, link, library);
-    props.setProperty(prop, stamp + "\n" + (missing ? "ok" : turn)); // 시간이 모자라면 다음 번에 이어서 합니다
+    props.setProperty(prop, stamp + "\n" + (missing ? "ok" : `${turn}\n\n\n${VERSION}`)); // 시간이 모자라면 다음 번에 이어서 합니다
     say(missing ? `${songs.length - missing.length}곡을 나눴습니다.` : "시간이 모자라 다음 번에 이어서 합니다.");
     if (library) return missing && missing.length === songs.length ? [`'${file.getName()}'에서 곡 라이브러리에 있는 곡을 찾지 못했습니다.`] : [];
     return missing && missing.length ? [`${k} 악보에서 제목을 찾지 못한 곡: ${missing.join(", ")}`] : [];
   } catch (e) {
-    props.setProperty(prop, `${stamp}\n${+turn + 1}\n${Date.now()}\n${String(e.message).replace(/\s+/g, " ").slice(0, 300)}`);
+    props.setProperty(prop, `${stamp}\n${+turn + 1}\n${Date.now()}\n${String(e.message).replace(/\s+/g, " ").slice(0, 300)}\n${VERSION}`);
     return [`${library ? file.getName() : k} 곡별 악보: ${e.message}`];
   }
 }
@@ -392,11 +393,13 @@ function pdfLib() {
   const blob = UrlFetchApp.fetch("https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js").getBlob(), lib = {};
   const sum = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, blob.getBytes()).map((b) => ((b + 256) % 256).toString(16).padStart(2, "0")).join("");
   if (sum !== "0f9a5cad07941f0826586c94e089d89b918c46e5c17cf2d5a3c6f666e3bc694f") throw new Error("pdf-lib 파일이 예상과 달라 악보를 나누지 않았습니다.");
-  new Function("exports", "module", "setTimeout", "Promise", blob.getDataAsString("UTF-8"))(lib, { exports: lib }, (f) => f(), Now);
+  new Function("exports", "module", "setTimeout", "Promise", blob.getDataAsString("UTF-8"))(lib, { exports: lib }, (f) => JOBS.push(f), Now);
   return lib;
 }
 
-// Apps Script에는 기다리는 기능이 없어서, 약속(Promise)을 그 자리에서 바로 끝내는 것으로 바꿔 씁니다
+// Apps Script에는 기다리는 기능이 없어서, 약속(Promise)이 할 일을 줄 세워 두고 now()가 차례로 끝냅니다.
+// 바로바로 이어서 부르면 큰 PDF에서 너무 깊이 겹쳐 멈춥니다
+const JOBS = [];
 class Now {
   constructor(run) {
     this.waiting = [];
@@ -404,7 +407,7 @@ class Now {
       if (this.state) return;
       if (state === 1 && v && typeof v.then === "function") { v.then((x) => end(1, x), (e) => end(2, e)); return; }
       this.state = state; this.value = v;
-      this.waiting.splice(0).forEach((f) => f());
+      JOBS.push(...this.waiting.splice(0));
     };
     try { run((v) => end(1, v), (e) => end(2, e)); } catch (e) { end(2, e); }
   }
@@ -414,7 +417,7 @@ class Now {
         const f = this.state === 1 ? good : bad;
         try { if (f) ok(f(this.value)); else (this.state === 1 ? ok : no)(this.value); } catch (e) { no(e); }
       };
-      this.state ? go() : this.waiting.push(go);
+      (this.state ? JOBS : this.waiting).push(go);
     });
   }
   static resolve(v) { return new Now((ok) => ok(v)); }
@@ -429,6 +432,7 @@ class Now {
 }
 
 function now(promise) {
+  while (!promise.state && JOBS.length) JOBS.shift()();
   if (promise.state === 1) return promise.value;
   throw promise.state === 2 ? promise.value : new Error("PDF를 처리하지 못했습니다.");
 }
