@@ -18,7 +18,7 @@ const RETREAT_TABS = {
   "수련회 예배": [["날짜", 110], ["수련회", 200], ["예배", 120], ["시간", 110], ["인도자", 110], ["악보 PDF", 260], ["찬양 플리", 260], ["드럼", 110], ["피아노", 110], ["세컨", 110], ["일렉", 110], ["베이스", 110], ["보컬", 320]],
   "수련회 연습": [["날짜", 110], ["수련회", 200], ["시간", 220], ["내용", 400]],
 };
-const VERSION = "17"; // 스크립트 번호. 실행 로그 첫 줄에 나옵니다
+const VERSION = "18"; // 스크립트 번호. 실행 로그 첫 줄에 나옵니다
 const BEGAN = Date.now(); // 한 번에 6분까지만 실행되므로, 오래 걸리는 일은 다음 번으로 넘깁니다
 const PAGE_URL = "https://tjeong211.github.io/dongshin-setlist/"; // 알림을 누르면 열리는 주소
 const VIDEO_CHANNEL = "UCx1dpXxe_tQwFRy8ueDP5KA"; // 매주 "[주일 찬양] 12/20/2026" 영상이 올라오는 유튜브 채널(@dongshinyam)
@@ -31,9 +31,6 @@ const GUIDE = [
   "4. 문서 아래 'Reference'에 '1. 곡 제목'과 그 아랫줄에 유튜브 링크를 적습니다.",
   "5. 악보 PDF도 이름에 날짜를 넣어(예: 122726.pdf) 같은 폴더에 올립니다. 10분쯤 안에 페이지에 나옵니다.",
 ];
-// 처음 한 번만 넣는 내용. 비워 두면 빈 시트가 만들어집니다.
-const FIRST_WEEK = null;
-
 function onOpen() {
   SpreadsheetApp.getUi().createMenu("찬양팀").addItem("문서와 악보 지금 가져오기", "syncNow").addItem("BPM 수정 비밀번호 정하기", "setPassword").addItem("인도자 비밀번호 정하기", "setLeader")
     .addSeparator().addItem("알림 열쇠 넣기", "setPushKey").addItem("시험 알림 보내기", "testPush").addToUi();
@@ -42,14 +39,7 @@ function onOpen() {
 function setup() {
   const ss = SpreadsheetApp.getActive();
   ss.setSpreadsheetTimeZone(TIME_ZONE);
-  const made = Object.keys(TABS).filter((name) => makeTab(ss, name));
-
-  if (FIRST_WEEK && made.length === Object.keys(TABS).length) {
-    for (const name of ["곡 라이브러리", "셋리스트", "주간 정보"]) {
-      const rows = FIRST_WEEK[name];
-      ss.getSheetByName(name).getRange(2, 1, rows.length, rows[0].length).setValues(rows);
-    }
-  }
+  for (const name of Object.keys(TABS)) makeTab(ss, name);
 
   // 곡은 라이브러리에서 고르는 드롭다운
   const songs = ss.getSheetByName("곡 라이브러리").getRange("A2:A");
@@ -126,11 +116,8 @@ function innerFolder(prop, name) {
 function tidyFolders() {
   const props = PropertiesService.getScriptProperties(), top = scoreFolder(), plans = planFolder(), files = top.getFiles(), move = [], problems = [];
   if (props.getProperty("tidy") !== "1") {
-    if (songFolder().getName() === "곡별 악보") songFolder().setName("찬양 라이브러리");
     const ss = SpreadsheetApp.getActive(), sheet = DriveApp.getFileById(ss.getId()), at = sheet.getParents();
     if (!at.hasNext() || at.next().getId() !== top.getId()) sheet.moveTo(top);
-    const help = ss.getSheetByName("사용법");
-    if (help) help.getRange(1, 1, Math.max(help.getLastRow(), 1), 1).getValues().forEach((r, i) => { if (/^문서와 악보 폴더:/.test(r[0])) help.getRange(i + 1, 1).setValue("문서와 악보 폴더: " + plans.getUrl()); });
     props.setProperty("tidy", "1");
   }
   while (files.hasNext()) {
@@ -151,7 +138,7 @@ function sync() {
   if (!lock.tryLock(1000)) return; // 다른 실행이 아직 끝나지 않았습니다
   const problems = [];
   console.log(`스크립트 ${VERSION}번으로 시작합니다.`);
-  for (const step of [tidyFolders, linkScores, importDocs, importRetreats, sendNews, sendChanges, sendNotices, linkVideos, ...(otherChannel() ? [] : [updatePlaylist]), splitScores, splitRetreats, splitLibrary]) { // 하나에 문제가 있어도 나머지는 합니다
+  for (const step of [tidyFolders, linkScores, importDocs, importRetreats, sendNews, sendChanges, sendNotices, linkVideos, weekPlaylist, retreatPlaylist, splitScores, splitRetreats, splitLibrary]) { // 하나에 문제가 있어도 나머지는 합니다
     try { step(); SpreadsheetApp.flush(); } catch (e) { problems.push(e.message); }
   }
   lock.releaseLock();
@@ -194,6 +181,7 @@ function newestByDate(type) {
 
 const dateKey = (d) => (d instanceof Date ? Utilities.formatDate(d, SpreadsheetApp.getActive().getSpreadsheetTimeZone(), "MMddyy") : "");
 const isoDate = (k) => `20${k.slice(4)}-${k.slice(0, 2)}-${k.slice(2, 4)}`;
+const dayNow = () => Utilities.formatDate(new Date(), TIME_ZONE, "yyyy-MM-dd");
 const isDate = (k) => { const d = new Date(isoDate(k) + "T00:00:00Z"); return !isNaN(d) && d.toISOString().slice(0, 10) === isoDate(k); };
 
 // 탭의 내용을 제목 줄 이름으로 다룹니다
@@ -202,6 +190,13 @@ function readTab(name) {
   const all = sheet.getRange(1, 1, Math.max(sheet.getLastRow(), 1), sheet.getLastColumn()).getValues();
   const head = all[0].map(norm);
   return { sheet, head, rows: all.slice(1), at: (h) => head.indexOf(h) };
+}
+
+// '셋리스트'의 곡들. 날짜가 빈 줄은 바로 윗줄과 같은 날짜입니다
+function setSongs() {
+  const { rows, at } = readTab("셋리스트"), cell = (r, name) => norm(r[at(name)]);
+  let k = "";
+  return rows.map((r) => ({ k: (k = r[at("날짜")] === "" ? k : dateKey(r[at("날짜")])), title: cell(r, "곡"), key: cell(r, "이번 주 키"), form: cell(r, "이번 주 송폼") })).filter((x) => x.k && x.title);
 }
 
 // '주간 정보'에서 그 날짜의 줄 번호. 없으면 새 줄을 만듭니다
@@ -232,13 +227,8 @@ function linkScores() {
 // 악보나 그 주의 곡이 바뀐 날짜만 합니다. 오래 걸리면 나머지는 다음 차례에 하고, 세 번 실패하면 악보를 다시 올릴 때까지 멈춥니다.
 function splitScores() {
   if (typeof Drive === "undefined") return;
-  const props = PropertiesService.getScriptProperties(), pdfs = newestByDate("application/pdf"), set = readTab("셋리스트"), weeks = {}, problems = [];
-  let day = "";
-  for (const r of set.rows) {
-    day = r[set.at("날짜")] === "" ? day : dateKey(r[set.at("날짜")]);
-    const title = norm(r[set.at("곡")]);
-    if (day && title && !(weeks[day] = weeks[day] || []).some((x) => x.title === title)) weeks[day].push({ title, key: norm(r[set.at("이번 주 키")]) });
-  }
+  const props = PropertiesService.getScriptProperties(), pdfs = newestByDate("application/pdf"), weeks = {}, problems = [];
+  for (const { k, title, key } of setSongs()) if (!(weeks[k] = weeks[k] || []).some((x) => x.title === title)) weeks[k].push({ title, key });
   for (const k of Object.keys(pdfs).filter((x) => weeks[x]).sort((a, b) => isoDate(b).localeCompare(isoDate(a)))) problems.push(...splitOnce("split" + k, k, pdfs[k], weeks[k], linkSong));
   if (problems.length) throw new Error(problems.join("\n"));
 }
@@ -533,7 +523,7 @@ function cleanYoutube(url) {
 function savePlan(k, plan) {
   // 1. 곡 라이브러리: 새 곡은 추가합니다. 이미 있는 곡은 빈칸만 채우되, 다가오는 예배면 BPM과 유튜브를 새 값으로 바꿉니다
   const lib = readTab("곡 라이브러리"), col = (h) => lib.at(h);
-  const upcoming = isoDate(k) >= Utilities.formatDate(new Date(), TIME_ZONE, "yyyy-MM-dd");
+  const upcoming = isoDate(k) >= dayNow();
   const props = PropertiesService.getScriptProperties(), replaced = JSON.parse(props.getProperty("replacedBpm") || "{}");
   let next = lib.rows.length + 2;
   for (const x of plan.items) {
@@ -858,7 +848,7 @@ function splitRetreats() {
 
 // 수련회용 재생목록 하나를 다시 씁니다: 다가오는(또는 지금) 수련회, 없으면 가장 최근 수련회의 전체 곡
 function retreatPlaylist() {
-  const today = Utilities.formatDate(new Date(), TIME_ZONE, "yyyy-MM-dd"), all = retreats().sort((a, b) => a.start.localeCompare(b.start)), x = all.find((r) => r.end >= today) || all[all.length - 1];
+  const today = dayNow(), all = retreats().sort((a, b) => a.start.localeCompare(b.start)), x = all.find((r) => r.end >= today) || all[all.length - 1];
   if (!x) return;
   const t = readTab("수련회 콘티"), ids = [];
   for (const r of t.rows) {
@@ -877,34 +867,21 @@ function retreatPlaylist() {
 // 유튜브 재생목록 하나를 매주 다시 씁니다(일부 공개: 링크가 있는 사람만). 주소는 늘 같고,
 // 다가오는 예배에 맞춰 제목("12월 27일 주일 찬양 플리")과 영상을 바꿉니다. 예배 다음 날 다음 주 것으로 넘어갑니다.
 // Apps Script의 '서비스'에 YouTube Data API v3를 추가해야 작동하고, 없으면 건너뜁니다.
-function updatePlaylist() {
-  if (typeof YouTube === "undefined") return;
-  weekPlaylist();
-  retreatPlaylist();
-}
-
 function weekPlaylist() {
-  const props = PropertiesService.getScriptProperties(), lib = readTab("곡 라이브러리"), set = readTab("셋리스트"), weeks = {}, video = {};
-  const today = Utilities.formatDate(new Date(), TIME_ZONE, "yyyy-MM-dd");
+  const lib = readTab("곡 라이브러리"), today = dayNow(), weeks = {}, video = {};
   for (const r of lib.rows) video[same(r[lib.at("곡명")])] = (String(r[lib.at("유튜브 링크")]).match(/(?:youtu\.be\/|[?&]v=|\/(?:shorts|live|embed)\/)([\w-]{11})(?![\w-])/) || [])[1];
-  let day = "";
-  for (const r of set.rows) {
-    day = r[set.at("날짜")] === "" ? day : dateKey(r[set.at("날짜")]);
-    const id = video[same(r[set.at("곡")])];
-    if (day && id && !(weeks[day] = weeks[day] || []).includes(id)) weeks[day].push(id);
+  for (const { k, title } of setSongs()) {
+    const id = video[same(title)];
+    if (id && !(weeks[k] = weeks[k] || []).includes(id)) weeks[k].push(id);
   }
   const k = Object.keys(weeks).filter((x) => isoDate(x) >= today && weeks[x].length > 1).sort((a, b) => isoDate(a).localeCompare(isoDate(b)))[0];
   if (!k) return;
-  const ids = weeks[k];
-  // 적어 두는 것: 재생목록 주소, 날짜, 다 넣은 영상. 예전처럼 주마다 만든 것이 있으면 이번 주 것(없으면 가장 최근 것)을 이어서 씁니다
-  const before = Object.keys(props.getProperties()).filter((p) => /^list\d{6}$/.test(p)).sort((a, b) => isoDate(b.slice(4)).localeCompare(isoDate(a.slice(4))));
-  const first = before.includes("list" + k) ? "list" + k : before[0];
-  if (!props.getProperty("list") && first) props.setProperty("list", props.getProperty(first).split(" ")[0]);
-  fillPlaylist("list", k, playlistName(k), ids, (list) => linkPlaylist(k, list));
+  fillPlaylist("list", k, playlistName(k), weeks[k], (list) => linkPlaylist(k, list));
 }
 
 // 재생목록 하나의 제목과 영상을 맞춥니다. k: 지금 들어 있는 것이 어느 예배인지, link: 시트에 주소 적기
 function fillPlaylist(prop, k, title, ids, link) {
+  if (typeof YouTube === "undefined") return;
   const props = PropertiesService.getScriptProperties();
   let [list, shown, done] = (props.getProperty(prop) || "").split(" ");
   if (shown === k && done === ids.join(",")) return;
@@ -936,47 +913,10 @@ function fillPlaylist(prop, k, title, ids, link) {
 
 // '주간 정보'의 이번 주 줄에 주소를 적고, 같은 재생목록을 쓰던 지난주 칸은 비웁니다
 function linkPlaylist(k, list) {
-  const row = weekRow(k), week = readTab("주간 정보");
-  let c = week.at("찬양 플리");
-  if (c < 0) { c = week.head.length; week.sheet.getRange(1, c + 1).setValue("찬양 플리").setFontWeight("bold"); }
-  week.rows.forEach((r, i) => { if (i + 2 !== row && String(r[c]).includes("list=" + list)) week.sheet.getRange(i + 2, c + 1).setValue(""); });
-  week.sheet.getRange(row, c + 1).setValue("https://www.youtube.com/playlist?list=" + list);
+  const row = weekRow(k), c = weekColumn("찬양 플리"), week = readTab("주간 정보");
+  week.rows.forEach((r, i) => { if (i + 2 !== row && String(r[c - 1]).includes("list=" + list)) week.sheet.getRange(i + 2, c).setValue(""); });
+  week.sheet.getRange(row, c).setValue("https://www.youtube.com/playlist?list=" + list);
 }
-
-// 재생목록만 다른 계정이 만들게 합니다. 시트의 편집자인 그 계정으로 로그인해서 한 번 실행합니다.
-function usePlaylistAccount() {
-  if (typeof YouTube === "undefined") throw new Error("왼쪽 '서비스'에 YouTube Data API v3를 먼저 추가해 주세요.");
-  const props = PropertiesService.getScriptProperties(), mine = myChannel(), lock = LockService.getScriptLock();
-  if (!mine) throw new Error("이 계정에는 유튜브 채널이 없습니다. 유튜브에서 채널을 만든 뒤 다시 실행해 주세요.");
-  lock.waitLock(120000);
-  try {
-    if (otherChannel() !== mine.id) {
-      const lists = Object.keys(props.getProperties()).filter((p) => /^list(\d{6}|Retreat)?$/.test(p));
-      for (const p of lists) {
-        const old = (YouTube.Playlists.list("snippet", { id: props.getProperty(p).split(" ")[0] }).items || [])[0];
-        if (old && old.snippet.channelId === mine.id) throw new Error(`지금까지 재생목록을 만들던 계정(${mine.snippet.title})입니다. 새 계정으로 로그인해서 실행해 주세요.`);
-      }
-      lists.forEach((p) => props.deleteProperty(p)); // 예전 재생목록은 유튜브에 그대로 두고, 새 계정에 다시 만듭니다
-      props.setProperty("playlistChannel", mine.id);
-    }
-    for (const t of ScriptApp.getProjectTriggers()) if (t.getHandlerFunction() === "playlistTurn") ScriptApp.deleteTrigger(t);
-    ScriptApp.newTrigger("playlistTurn").timeBased().everyMinutes(10).create();
-    updatePlaylist();
-  } finally { lock.releaseLock(); }
-  console.log(`완료했습니다. 이제 재생목록은 '${mine.snippet.title}' 채널에 만들어집니다.`);
-}
-
-function playlistTurn() {
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(1000)) return;
-  try {
-    const mine = myChannel();
-    if (mine && mine.id === otherChannel()) updatePlaylist(); // 그 뒤에 또 다른 계정으로 바뀌었으면 아무것도 하지 않습니다
-  } finally { lock.releaseLock(); }
-}
-
-const otherChannel = () => PropertiesService.getScriptProperties().getProperty("playlistChannel");
-const myChannel = () => (YouTube.Channels.list("snippet", { mine: true }).items || [])[0];
 
 // 연달아 넣으면 유튜브가 "already exists" 같은 오류를 낼 때가 있어, 정말 들어갔는지 보고 아니면 쉬었다가 다시 넣습니다
 function addVideo(list, videoId) {
@@ -1042,7 +982,7 @@ const NEWS = { // 이번에 새로 올라온 것 → 알림 글
 };
 
 function thisWeek() {
-  const today = Utilities.formatDate(new Date(), TIME_ZONE, "yyyy-MM-dd"), end = new Date(today + "T12:00:00Z");
+  const today = dayNow(), end = new Date(today + "T12:00:00Z");
   end.setUTCDate(end.getUTCDate() + ((7 - end.getUTCDay()) % 7));
   return { today, sunday: end.toISOString().slice(0, 10), hour: +Utilities.formatDate(new Date(), TIME_ZONE, "H") };
 }
@@ -1050,12 +990,8 @@ function thisWeek() {
 // 오늘부터 이번 주 일요일까지의 날짜에 올라와 있는 것. 예: ["122726 콘티", "122726 악보", "122726 멤버", "122626 연습"]
 function weekNews() {
   const { today, sunday } = thisWeek(), news = new Set(), add = (k, what) => { if (k && isoDate(k) >= today && isoDate(k) <= sunday) news.add(k + " " + what); };
-  const set = readTab("셋리스트"), week = readTab("주간 정보");
-  let day = "";
-  for (const r of set.rows) {
-    day = r[set.at("날짜")] === "" ? day : dateKey(r[set.at("날짜")]);
-    if (norm(r[set.at("곡")])) add(day, "콘티");
-  }
+  const week = readTab("주간 정보");
+  for (const { k } of setSongs()) add(k, "콘티");
   for (const r of week.rows) {
     if (norm(r[week.at("악보 PDF")])) add(dateKey(r[0]), "악보");
     if (r.some((v, c) => week.head[c] && !NOT_MEMBER.includes(week.head[c]) && norm(v))) add(dateKey(r[0]), "멤버");
@@ -1078,13 +1014,8 @@ function sendNews() {
 // 이번 주 콘티가 처음 올라온 뒤 바뀐 것을 '주간 정보'의 '바뀐 곡' 칸에 적고 알립니다.
 // 고치는 동안 여러 번 울리지 않게, 20분 동안 그대로일 때 한 번만 보냅니다(예배 당일은 바로). 밤과 예배 당일 오후 1시 뒤에는 보내지 않습니다.
 function sendChanges() {
-  const props = PropertiesService.getScriptProperties(), saved = JSON.parse(props.getProperty("plans") || "{}"), { today, sunday, hour } = thisWeek(), set = readTab("셋리스트"), plans = {}, keep = {};
-  let k = "";
-  for (const r of set.rows) {
-    k = r[set.at("날짜")] === "" ? k : dateKey(r[set.at("날짜")]);
-    const title = norm(r[set.at("곡")]), form = norm(r[set.at("이번 주 송폼")]);
-    if (title && k && isoDate(k) >= today && isoDate(k) <= sunday) (plans[k] = plans[k] || []).push([title, norm(r[set.at("이번 주 키")]), form && mark(form)]);
-  }
+  const props = PropertiesService.getScriptProperties(), saved = JSON.parse(props.getProperty("plans") || "{}"), { today, sunday, hour } = thisWeek(), plans = {}, keep = {};
+  for (const { k, title, key, form } of setSongs()) if (isoDate(k) >= today && isoDate(k) <= sunday) (plans[k] = plans[k] || []).push([title, key, form && mark(form)]);
   try {
     for (const k of Object.keys(plans)) {
       const p = (keep[k] = saved[k] || {}), now = mark(JSON.stringify(plans[k])), isToday = isoDate(k) === today;
