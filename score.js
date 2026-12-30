@@ -165,7 +165,9 @@ async function use(id, file, at, me) {
 export async function open(id, name) {
   shut();
   const me = visit;
-  $("#sc-name").textContent = name; drawTools(); say("악보를 불러오는 중입니다"); if (!box.open) box.showModal();
+  $("#sc-name").textContent = name; drawTools(); say("악보를 불러오는 중입니다");
+  setTimeout(() => { if (me === visit && !doc && $("#sc-msg").textContent === "악보를 불러오는 중입니다") say("처음 여는 악보는 10초쯤 걸립니다. 다음부터는 바로 열립니다."); }, 1500);
+  if (!box.open) box.showModal();
   followLead(id, me);
   try {
     let file = await kept(id);

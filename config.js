@@ -20,7 +20,7 @@ window.CONFIG = {
 
   // "drive": 악보 보기를 누르면 새 탭에서 Drive로 엽니다.
   // "embed": 앱 안에서 열고 위에 필기할 수 있습니다. Apps Script 웹 앱(아래 saveUrl)이 악보를 보내 줍니다.
-  sheetMusicMode: "drive",
+  sheetMusicMode: "embed",
 
   // 페이지에서 고친 BPM을 시트에 저장하는 주소(Apps Script 웹 앱). 비워 두면 BPM을 고칠 수 없고 보기만 합니다.
   saveUrl: "https://script.google.com/macros/s/AKfycbwFkUlBF8-sb6L3VrDRdghNWbW8vp18i4awSLuFYLj8Iolb3XsDDusm4Zh7HxgXKe5f/exec",
