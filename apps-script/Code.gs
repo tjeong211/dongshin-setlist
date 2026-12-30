@@ -22,7 +22,7 @@ const BEGAN = Date.now(); // 한 번에 6분까지만 실행되므로, 오래 �
 const PAGE_URL = "https://tjeong211.github.io/dongshin-setlist/"; // 알림을 누르면 열리는 주소
 const VIDEO_CHANNEL = "UCx1dpXxe_tQwFRy8ueDP5KA"; // 매주 "[주일 찬양] 12/20/2026" 영상이 올라오는 유튜브 채널(@dongshinyam)
 const PUSH_APP = "6c91d7a3-5117-44af-97ce-f4f517a5d685"; // OneSignal App ID. config.js의 pushAppId와 같은 글자. 비워 두면 알림을 보내지 않습니다
-const NOT_MEMBER = ["날짜", "악보 PDF", "찬양 플리", "모니터 영상"]; // '주간 정보'에서 멤버가 아닌 칸
+const NOT_MEMBER = ["날짜", "악보 PDF", "찬양 플리", "모니터 영상", "바뀐 곡"]; // '주간 정보'에서 멤버가 아닌 칸
 const GUIDE = [
   "1. 아래 폴더의 '예시 문서'를 복사(파일 → 사본 만들기)해서 같은 폴더에 두고, 제목을 예배 날짜로 바꿉니다. (예: 122726) 지난주 문서를 복사해도 됩니다.",
   "2. 곡마다 '제목(키)' 또는 '제목(키, BPM)'을 쓰고 바로 아래에 송폼을 적습니다. 곡 사이는 한 줄 띄웁니다. 사도신경 같은 순서는 한 줄로 적습니다.",
@@ -149,7 +149,7 @@ function sync() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) return; // 다른 실행이 아직 끝나지 않았습니다
   const problems = [];
-  for (const step of [tidyFolders, linkScores, importDocs, importRetreats, sendNews, linkVideos, ...(otherChannel() ? [] : [updatePlaylist]), splitScores, splitRetreats]) { // 하나에 문제가 있어도 나머지는 합니다
+  for (const step of [tidyFolders, linkScores, importDocs, importRetreats, sendNews, sendChanges, sendNotices, linkVideos, ...(otherChannel() ? [] : [updatePlaylist]), splitScores, splitRetreats]) { // 하나에 문제가 있어도 나머지는 합니다
     try { step(); SpreadsheetApp.flush(); } catch (e) { problems.push(e.message); }
   }
   lock.releaseLock();
@@ -471,6 +471,7 @@ function savePlan(k, plan) {
   // 1. 곡 라이브러리: 새 곡은 추가합니다. 이미 있는 곡은 빈칸만 채우되, 다가오는 예배면 BPM과 유튜브를 새 값으로 바꿉니다
   const lib = readTab("곡 라이브러리"), col = (h) => lib.at(h);
   const upcoming = isoDate(k) >= Utilities.formatDate(new Date(), TIME_ZONE, "yyyy-MM-dd");
+  const props = PropertiesService.getScriptProperties(), replaced = JSON.parse(props.getProperty("replacedBpm") || "{}");
   let next = lib.rows.length + 2;
   for (const x of plan.items) {
     if (!x.title) continue;
@@ -483,10 +484,13 @@ function savePlan(k, plan) {
     }
     x.title = norm(lib.rows[i][col("곡명")]); // 대소문자가 달라도 라이브러리의 이름으로 맞춥니다
     for (const [h, v] of [["BPM", x.bpm], ["유튜브 링크", x.url]]) {
-      const now = norm(lib.rows[i][col(h)]);
+      const now = norm(lib.rows[i][col(h)]), old = h === "BPM" && replaced[same(x.title)];
+      if (old && now && old.includes(norm(v))) continue; // 페이지에서 고치기 전 BPM이 문서에 남아 있는 것이라 되돌리지 않습니다
+      if (old && v && v !== now && upcoming) delete replaced[same(x.title)]; // 인도자가 문서에 새 BPM을 적었습니다
       if (v && v !== now && (!now || upcoming)) lib.sheet.getRange(i + 2, col(h) + 1).setValue(v);
     }
   }
+  props.setProperty("replacedBpm", JSON.stringify(replaced));
   SpreadsheetApp.flush(); // 드롭다운이 새 곡을 알게 합니다
 
   // 2. 셋리스트: 그 날짜의 줄만 바꿉니다. 날짜가 빈 줄은 윗줄과 같은 날짜로 봅니다
@@ -949,15 +953,16 @@ function linkVideos() {
   for (const { snippet } of uploads) {
     const m = norm(snippet.title).match(/^\[\s*주일\s*찬양\s*\]\s*(\d{1,2})\/(\d{1,2})\/(?:20)?(\d{2})(?!\d)/), k = m && m[1].padStart(2, "0") + m[2].padStart(2, "0") + m[3];
     if (!need.delete(k)) continue; // 같은 날짜가 둘이면 가장 최근에 올린 것
-    const row = weekRow(k), c = videoColumn();
+    const row = weekRow(k), c = weekColumn("모니터 영상");
     week.sheet.getRange(row, c).setValue("https://youtu.be/" + snippet.resourceId.videoId);
   }
 }
 
-function videoColumn() {
-  const week = readTab("주간 정보"), c = week.at("모니터 영상");
+// '주간 정보'에서 그 칸의 번호. 없으면 맨 끝에 만듭니다
+function weekColumn(name) {
+  const week = readTab("주간 정보"), c = week.at(name);
   if (c >= 0) return c + 1;
-  week.sheet.getRange(1, week.head.length + 1).setValue("모니터 영상").setFontWeight("bold");
+  week.sheet.getRange(1, week.head.length + 1).setValue(name).setFontWeight("bold");
   return week.head.length + 1;
 }
 
@@ -973,11 +978,15 @@ const NEWS = { // 이번에 새로 올라온 것 → 알림 글
   "콘티 악보 공지": "이번주 콘티, 악보, 멤버/연습 공지가 모두 올라왔어요!",
 };
 
+function thisWeek() {
+  const today = Utilities.formatDate(new Date(), TIME_ZONE, "yyyy-MM-dd"), end = new Date(today + "T12:00:00Z");
+  end.setUTCDate(end.getUTCDate() + ((7 - end.getUTCDay()) % 7));
+  return { today, sunday: end.toISOString().slice(0, 10), hour: +Utilities.formatDate(new Date(), TIME_ZONE, "H") };
+}
+
 // 오늘부터 이번 주 일요일까지의 날짜에 올라와 있는 것. 예: ["122726 콘티", "122726 악보", "122726 멤버", "122626 연습"]
 function weekNews() {
-  const today = Utilities.formatDate(new Date(), TIME_ZONE, "yyyy-MM-dd"), end = new Date(today + "T12:00:00Z"), news = new Set();
-  end.setUTCDate(end.getUTCDate() + ((7 - end.getUTCDay()) % 7));
-  const sunday = end.toISOString().slice(0, 10), add = (k, what) => { if (k && isoDate(k) >= today && isoDate(k) <= sunday) news.add(k + " " + what); };
+  const { today, sunday } = thisWeek(), news = new Set(), add = (k, what) => { if (k && isoDate(k) >= today && isoDate(k) <= sunday) news.add(k + " " + what); };
   const set = readTab("셋리스트"), week = readTab("주간 정보");
   let day = "";
   for (const r of set.rows) {
@@ -1002,6 +1011,71 @@ function sendNews() {
   push(NEWS[["콘티", "악보", "공지"].filter((x) => kinds.includes(x)).join(" ")]);
   props.setProperty("news", [...sent, ...fresh].filter(Boolean).slice(-40).join(","));
 }
+
+// 이번 주 콘티가 처음 올라온 뒤 바뀐 것을 '주간 정보'의 '바뀐 곡' 칸에 적고 알립니다.
+// 고치는 동안 여러 번 울리지 않게, 20분 동안 그대로일 때 한 번만 보냅니다(예배 당일은 바로). 밤과 예배 당일 오후 1시 뒤에는 보내지 않습니다.
+function sendChanges() {
+  const props = PropertiesService.getScriptProperties(), saved = JSON.parse(props.getProperty("plans") || "{}"), { today, sunday, hour } = thisWeek(), set = readTab("셋리스트"), plans = {}, keep = {};
+  let k = "";
+  for (const r of set.rows) {
+    k = r[set.at("날짜")] === "" ? k : dateKey(r[set.at("날짜")]);
+    const title = norm(r[set.at("곡")]), form = norm(r[set.at("이번 주 송폼")]);
+    if (title && k && isoDate(k) >= today && isoDate(k) <= sunday) (plans[k] = plans[k] || []).push([title, norm(r[set.at("이번 주 키")]), form && mark(form)]);
+  }
+  try {
+    for (const k of Object.keys(plans)) {
+      const p = (keep[k] = saved[k] || {}), now = mark(JSON.stringify(plans[k])), isToday = isoDate(k) === today;
+      if (p.seen !== now) { p.seen = now; p.since = Date.now(); }
+      const calm = isToday || Date.now() - p.since >= 19 * 6e4;
+      if (!p.first) { if (calm) p.first = plans[k]; continue; }
+      const list = planChanges(p.first, plans[k]), text = list.join("\n"), week = readTab("주간 정보"), row = week.rows.find((r) => dateKey(r[0]) === k), at = week.at("바뀐 곡");
+      if (text !== String((row && at >= 0 && row[at]) || "")) week.sheet.getRange(weekRow(k), weekColumn("바뀐 곡")).setValue(text);
+      if (!calm || text === (p.told || "")) continue;
+      if (canPush()) {
+        if (hour < 8 || hour >= 22) continue; // 아침에 보냅니다
+        const day = `${+k.slice(0, 2)}월 ${+k.slice(2, 4)}일`;
+        if (!isToday || hour < 13) push(list.length ? `${day} 콘티가 바뀌었어요. ${list.slice(0, 3).join(" / ")}${list.length > 3 ? ` 외 ${list.length - 3}개` : ""}` : `${day} 콘티가 처음 내용으로 돌아왔어요.`);
+      }
+      p.told = text;
+    }
+  } finally { props.setProperty("plans", JSON.stringify(keep)); }
+}
+
+const mark = (text) => Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, text, Utilities.Charset.UTF_8)).slice(0, 10);
+
+// 처음 콘티와 지금 콘티의 다른 점. 비어 있던 키나 송폼을 채운 것은 바뀐 것으로 보지 않습니다
+function planChanges(first, now) {
+  const name = (list) => { const n = {}; return new Map(list.map((x) => { const t = same(x[0]); n[t] = (n[t] || 0) + 1; return [t + " " + n[t], x]; })); };
+  const a = name(first), b = name(now), out = [];
+  for (const [id, [title, key, form]] of b) {
+    const old = a.get(id);
+    if (!old) { out.push(title + ": 새 곡"); continue; }
+    const what = [old[1] && key && old[1] !== key && `키 ${old[1]} → ${key}`, old[2] && form && old[2] !== form && "송폼"].filter(Boolean);
+    if (what.length) out.push(`${title}: ${what.join(", ")}`);
+  }
+  for (const [id, x] of a) if (!b.has(id)) out.push(x[0] + ": 빠진 곡");
+  if ([...a.keys()].filter((id) => b.has(id)).join("|") !== [...b.keys()].filter((id) => a.has(id)).join("|")) out.push("순서: 바뀜");
+  return out;
+}
+
+// '공지' 탭에 새로 적은 글을 알립니다. 적는 중에 보내지 않도록 다음 차례(10분 뒤)에도 그대로일 때 보냅니다. 글을 고치면 고친 글로 다시 보냅니다
+function sendNotices() {
+  if (!SpreadsheetApp.getActive().getSheetByName("공지")) return;
+  const props = PropertiesService.getScriptProperties(), saved = JSON.parse(props.getProperty("notices") || "null"), { today, hour } = thisWeek(), tab = readTab("공지"), text = tab.at("내용"), until = tab.at("언제까지");
+  if (text < 0) return;
+  const list = tab.rows.filter((r) => { const k = until < 0 ? "" : dateKey(r[until]); return norm(r[text]) && (!k || isoDate(k) >= today); }).map((r) => norm(r[text])), id = list.map(mark);
+  if (!saved || !canPush()) { props.setProperty("notices", JSON.stringify({ told: id, seen: id })); return; } // 이미 있던 공지는 알리지 않습니다
+  const told = saved.told.filter((x) => id.includes(x));
+  try {
+    if (hour >= 8 && hour < 22) list.forEach((t, i) => {
+      if (told.includes(id[i]) || !saved.seen.includes(id[i])) return;
+      push("공지: " + (t.length > 150 ? t.slice(0, 150) + "…" : t));
+      told.push(id[i]);
+    });
+  } finally { props.setProperty("notices", JSON.stringify({ told, seen: id })); }
+}
+
+const canPush = () => !!(PUSH_APP && PropertiesService.getScriptProperties().getProperty("pushKey"));
 
 // 알림을 켠 모든 기기로 보냅니다. 받을 기기가 하나도 없으면 false
 function push(text) {
@@ -1060,6 +1134,11 @@ function saveBpm({ title, bpm, password }) {
   if (!/^\d{2,3}$/.test(bpm) || +bpm < 40 || +bpm > 220) return { error: "BPM은 40부터 220까지 넣을 수 있습니다." };
   const lib = readTab("곡 라이브러리"), i = lib.rows.findIndex((r) => same(r[lib.at("곡명")]) === same(title));
   if (!same(title) || i < 0) return { error: "곡 라이브러리에 없는 곡입니다." };
+  // 바꾸기 전 값을 적어 두어, 문서에 남아 있는 예전 BPM이 다시 덮어쓰지 않게 합니다
+  const props = PropertiesService.getScriptProperties(), replaced = JSON.parse(props.getProperty("replacedBpm") || "{}"), old = norm(lib.rows[i][lib.at("BPM")]), name = same(title);
+  const list = [...new Set([...(replaced[name] || []), old])].filter((x) => x && x !== String(bpm)).slice(-5);
+  delete replaced[name];
+  props.setProperty("replacedBpm", JSON.stringify(Object.fromEntries([...Object.entries(replaced), ...(list.length ? [[name, list]] : [])].slice(-80))));
   lib.sheet.getRange(i + 2, lib.at("BPM") + 1).setValue(String(bpm));
   return { ok: true };
 }

@@ -50,6 +50,9 @@
     });
   }
 
+  // 바뀐 곡 칸: 스크립트가 한 줄에 하나씩 "곡명: 키 B → C"로 적습니다
+  const changes = (cell) => String(cell ?? "").split(/\r?\n/).map(norm).filter((x) => x.includes(": ")).map((x) => { const i = x.lastIndexOf(": "); return { title: x.slice(0, i), what: x.slice(i + 2) }; });
+
   function youtube(v) {
     try {
       const u = new URL(norm(v));
@@ -92,12 +95,12 @@
     const list = [...sets.values()].sort((a, b) => a.date.localeCompare(b.date));
     for (const s of list) s.items.sort((a, b) => (a.order === b.order ? a.row - b.row : a.order - b.order));
     // 주간 정보 탭: 날짜 한 줄에 악보 PDF와 파트별 이름. 파트 칸은 시트에서 자유롭게 늘릴 수 있습니다.
-    const [head = [], ...rows] = raw.weekly || [], names = head.map(norm), at = names.indexOf("날짜"), pdf = names.indexOf("악보 PDF"), mix = names.indexOf("찬양 플리"), mon = names.indexOf("모니터 영상");
+    const [head = [], ...rows] = raw.weekly || [], names = head.map(norm), at = names.indexOf("날짜"), pdf = names.indexOf("악보 PDF"), mix = names.indexOf("찬양 플리"), mon = names.indexOf("모니터 영상"), chg = names.indexOf("바뀐 곡");
     if (at >= 0) for (const r of rows) {
       const set = sets.get(toDate(r[at]));
       if (!set) continue;
-      set.members = names.map((h, i) => [h, [at, pdf, mix, mon].includes(i) ? "" : norm(r[i])]).filter(([h, n]) => h && n);
-      Object.assign(set, parsePdf(r[pdf]), { playlist: youtube(r[mix]), video: youtube(r[mon]) });
+      set.members = names.map((h, i) => [h, [at, pdf, mix, mon, chg].includes(i) ? "" : norm(r[i])]).filter(([h, n]) => h && n);
+      Object.assign(set, parsePdf(r[pdf]), { playlist: youtube(r[mix]), video: youtube(r[mon]), changes: changes(r[chg]) });
     }
     return { songs: songs.sort((a, b) => a.title.localeCompare(b.title, "ko")), sets: list, practices: practices(raw.practice), notices: notices(raw.notice), retreats: retreats(raw, byName) };
   }

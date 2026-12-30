@@ -117,6 +117,9 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 #push p,#push ol{font-size:18px;font-weight:500;margin-top:14px}#push ol{list-style:decimal;padding-left:26px;display:grid;gap:8px}#push p+p{color:var(--mu);font-size:16px;margin-top:8px}
 #push .p{width:100%;min-height:56px;margin-top:16px;border-radius:16px;background:var(--ac);color:var(--on);font-size:18px;font-weight:700}#push .p:disabled{opacity:.6}#push .p.off{background:var(--cd);color:var(--ink)}
 
+/* 바뀐 곡 */
+.o small.ch,p.ch{color:var(--act);font-size:16px;font-weight:700}p.ch{padding:2px 6px 8px}
+
 /* 화면 색 창 */
 #look{max-height:88dvh}#look fieldset{border:0;margin:0;padding:0;display:grid;gap:8px;padding-top:14px}#look .md{grid-template-columns:1fr 1fr}
 #look label{position:relative;display:flex;align-items:center;gap:12px;min-height:56px;padding:0 16px;border-radius:16px;background:var(--cd);font-size:18px;font-weight:700;cursor:pointer}#look .md label{justify-content:center;gap:8px}
