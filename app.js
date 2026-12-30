@@ -60,8 +60,8 @@
   function pdfButtons(w) {
     if (w.retreat && !w.pdf && !w.pdfProblem && w.items.some((x) => x.pdf)) return ""; // 곡마다 악보 버튼이 있습니다
     const video = w.video ? ext(w.video, "모니터 영상", "play") : "";
-    if (!w.pdf) return `<div class="bt pdf">${video}<span class="none">${w.pdfProblem ? "악보 링크 확인 필요" : w.date < day ? "악보 없음" : "악보 준비 중"}</span></div>`;
-    return `<div class="bt pdf">${scoreView(w.pdf, scoreName(w), "악보 보기", "p")}${scoreDown(w.pdf, scoreName(w))}</div>${video && `<div class="bt pdf">${video}</div>`}`;
+    if (!w.pdf) return `<div class="pdf"><div class="bt">${video}<span class="none">${w.pdfProblem ? "악보 링크 확인 필요" : w.date < day ? "악보 없음" : "악보 준비 중"}</span></div></div>`;
+    return `<div class="pdf"><div class="bt">${scoreView(w.pdf, scoreName(w), "악보 보기", "p")}${scoreDown(w.pdf, scoreName(w))}</div>${video && `<div class="bt">${video}</div>`}</div>`;
   }
 
   /* 카톡에 붙여넣을 글: 팀에서 쓰던 모양 그대로 */
