@@ -20,8 +20,8 @@ button,input{font:inherit;color:inherit}button{border:0;background:none;padding:
 svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 [hidden]{display:none!important}
 .hd,main,#notice{max-width:1120px;margin-inline:auto}
-.hd{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;margin-bottom:16px}
-.hd h1{font-size:var(--h);line-height:1.2;font-weight:800;letter-spacing:-.01em}.hd p{color:var(--mu);font-size:var(--m);font-weight:500}#team{color:var(--act);font-weight:700}#team[hidden]+h1{min-height:48px;display:flex;align-items:center}
+.hd{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;min-height:48px;margin-bottom:16px}
+.hd h1{font-size:var(--h);line-height:1.2;font-weight:800;letter-spacing:-.01em;min-height:48px;display:flex;align-items:center}.hd p{color:var(--mu);font-size:var(--m);font-weight:500}
 .by{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}#list,#when{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 16px 0 12px;border-radius:99px;background:var(--cd);color:var(--act);font-size:var(--s);font-weight:700;white-space:nowrap}
 .ic{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;background:var(--cd);flex:none}
 .tools{display:flex;gap:6px;flex:none}#bell[aria-pressed=true]{background:var(--ac);color:var(--on)}
@@ -103,7 +103,7 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .nav span{position:absolute;left:50%;top:39px;line-height:12px;font-size:10px;font-weight:700;white-space:nowrap;translate:-50% 0;opacity:0;transform:translateY(-8px) scale(.7)}.nav [aria-current] span{opacity:1;transform:none}
 #toast{position:fixed;z-index:9;left:50%;transform:translateX(-50%);bottom:calc(100px + env(safe-area-inset-bottom));width:max-content;max-width:calc(100% - 32px);background:var(--ink);color:var(--bg);font-weight:600;padding:12px 20px;border-radius:var(--r2)}
 /* 휴대폰: 버튼 두 개가 한 줄에 들어가도록 모드 버튼을 오른쪽 위로 올립니다 */
-@media(max-width:699px){.hd{position:relative}.hd>div:first-child{flex:1}.tools{position:absolute;right:0;top:0}#title,#team{padding-right:56px}.hd:has(#bell:not([hidden])) :is(#title,#team){padding-right:108px}.by{gap:8px}#sub{width:100%}}
+@media(max-width:699px){.hd{position:relative}.hd>div:first-child{flex:1}.tools{position:absolute;right:0;top:0}#title{padding-right:56px}.hd:has(#bell:not([hidden])) #title{padding-right:108px}.by{gap:8px}#sub{width:100%}}
 @media(max-width:389px){#list,#when{padding:0 10px 0 8px;gap:4px;font-size:var(--s)}}
 
 /* 연습 일정 창 */

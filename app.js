@@ -217,7 +217,7 @@
       sub = `${left < 0 ? "지난 예배" : left === 0 ? "오늘" : left === 1 ? "내일" : left + "일 뒤"}${time ? ", " + time : ""}, 인도 ${w.leader || NONE}`;
       list = playlist();
     }
-    $("#title").textContent = title; $("#team").hidden = p === "home" || p === "week"; $("#sub").textContent = sub;
+    $("#title").textContent = title; $("#sub").textContent = sub;
     const a = $("#list");
     a.hidden = !list; a.href = list || "#"; a.innerHTML = `${ic("play")}${t ? "수련회" : esc(title)} 찬양 플리`;
     $("#when").hidden = !v || !((p === "week" && w) || (t && !old && t.practices.length)); $("#when").innerHTML = `${ic("cal")}연습 일정`;
@@ -401,7 +401,6 @@
   update();
   navigator.serviceWorker?.register("sw.js").catch(() => {}); // 인터넷이 없을 때 앱을 여는 파일
 
-  $("#team").textContent = CONFIG.teamName;
   theme();
   bell();
   moveNav(page());
