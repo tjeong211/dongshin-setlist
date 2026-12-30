@@ -15,10 +15,10 @@ box.innerHTML = `<div class="sc-head"><div class="sc-top">
     <button data-tool="hl" aria-label="형광펜">${svg('<path d="m9 15-3-3 9-9 6 6-9 9zM6 12l-2 5 3 3 5-2M3 22h9"/>')}</button>
     <button data-tool="er" aria-label="지우개">${svg('<path d="m8 20-5-5L14 4l7 7-9 9zM8.5 9.5l7 7M7 20h14"/>')}</button>
     <button data-tool="hand" aria-label="보기만 하기">${svg('<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>')}</button>
-  </div><div class="sc-opts" id="opts"></div><button id="finger" class="sc-txt" aria-pressed="false">손가락으로 쓰기</button>
+  </div><div class="sc-opts" id="opts"></div><div class="sc-nav"><button id="prev" aria-label="앞쪽">${svg('<path d="m15 5-7 7 7 7"/>')}</button><span id="count"></span><button id="next" aria-label="다음 쪽">${svg('<path d="m9 5 7 7-7 7"/>')}</button><button id="lead" aria-pressed="true" hidden>인도자 필기</button></div><button id="finger" class="sc-txt" aria-pressed="false">손가락으로 쓰기</button>
 </div></div>
-<div id="stage" aria-label="악보"><div id="paper"><canvas id="ink-lead"></canvas><canvas id="ink-hl"></canvas><canvas id="ink"></canvas></div><div id="ring" hidden></div><div id="sc-msg" role="status" hidden></div></div>
-<div class="sc-nav"><button id="prev" aria-label="앞쪽">${svg('<path d="m15 5-7 7 7 7"/>')}</button><span id="count"></span><button id="next" aria-label="다음 쪽">${svg('<path d="m9 5 7 7-7 7"/>')}</button><button id="lead" aria-pressed="true" hidden>인도자 필기</button></div>
+<div id="stage" aria-label="악보" tabindex="-1" autofocus><div id="paper"><canvas id="ink-lead"></canvas><canvas id="ink-hl"></canvas><canvas id="ink"></canvas></div><div id="ring" hidden></div><div id="sc-msg" role="status" hidden></div></div>
+
 <div id="sc-toast" role="status" hidden></div>
 <dialog id="sc-share" aria-labelledby="sc-st"></dialog>`;
 const stage = $("#stage"), paper = $("#paper");
@@ -201,7 +201,7 @@ async function followLead(id, me) {
 const share = $("#sc-share"), word = { get: () => { try { return localStorage.getItem("leader") || ""; } catch { return ""; } }, set: (v) => { try { localStorage.setItem("leader", v); } catch {} } };
 $("#sc-send").onclick = () => {
   const shut = `<button data-close aria-label="닫기">${svg('<path d="M6 6l12 12M18 6 6 18"/>')}</button>`;
-  share.innerHTML = `<form><div class="sc-th"><h2 id="sc-st">인도자 필기 공유</h2>${shut.replace("<button", '<button type="button"')}</div><p>이 악보에 쓴 내 필기를 팀 모두에게 보여줍니다. 팀원은 보기만 할 수 있습니다. 공유하지 않은 필기는 나만 봅니다.</p>
+  share.innerHTML = `<form><div class="sc-th"><h2 id="sc-st" tabindex="-1" autofocus>인도자 필기 공유</h2>${shut.replace("<button", '<button type="button"')}</div><p>이 악보에 쓴 내 필기를 팀 모두에게 보여줍니다. 팀원은 보기만 할 수 있습니다. 공유하지 않은 필기는 나만 봅니다.</p>
     <label ${word.get() ? "hidden" : ""}>인도자 비밀번호<input type="password" autocomplete="off"></label><div role="alert"></div><button class="p">${mine.at ? "다시 공유하기" : "공유하기"}</button><button type="button" class="q" data-join hidden>공유된 필기를 불러와 이어 쓰기</button></form>`;
   share.querySelector("input").value = word.get();
   share.showModal();
@@ -264,13 +264,14 @@ export async function download(id, name, tell) {
 const cache = new Map(), hlC = $("#ink-hl"), inkC = $("#ink"), leadC = $("#ink-lead"), lead2 = leadC.getContext("2d"), hl2 = hlC.getContext("2d"), ink2 = inkC.getContext("2d");
 const place = () => { paper.style.transform = `translate(${tx}px,${ty}px) scale(${z})`; showSize(); };
 function clamp() {
-  const sw = stage.clientWidth, sh = stage.clientHeight, one = (t, size, room) => (size <= room ? (room - size) / 2 : Math.min(8, Math.max(room - size - 8, t)));
+  const sw = stage.clientWidth, sh = stage.clientHeight, one = (t, size, room) => (size <= room ? (room - size) / 2 : Math.min(GAP, Math.max(room - size - GAP, t)));
   tx = one(tx, W * z, sw); ty = one(ty, H * z, sh);
 }
 // 확대하면 그만큼 선명하게 다시 그립니다. 아이패드가 감당하는 크기를 넘지 않게 합니다
 const sharp = () => Math.min((devicePixelRatio || 1) * z, Math.sqrt(9e6 / (W * H)));
+const GAP = 12; // 악보와 화면 가장자리 사이
 function fit() {
-  const sw = stage.clientWidth - 16, sh = stage.clientHeight - 16;
+  const sw = stage.clientWidth - 2 * GAP, sh = stage.clientHeight - 2 * GAP;
   W = Math.min(sw, sh / ratio); if (sw < 600) W = sw; H = W * ratio;
   paper.style.width = W + "px"; paper.style.height = H + "px";
 }
@@ -299,7 +300,7 @@ async function go(i) {
   page = Math.min(doc.count - 1, Math.max(0, i)); stop();
   const d = doc, [w, h] = await d.size(page);
   if (d !== doc) return;
-  ratio = h / w; z = 1; tx = ty = 0; fit(); clamp(); if (H > stage.clientHeight) ty = 8; place();
+  ratio = h / w; z = 1; tx = ty = 0; fit(); clamp(); if (H > stage.clientHeight) ty = GAP; place();
   paper.querySelector(".pic")?.remove(); buttons(); await show();
 }
 $("#prev").onclick = () => go(page - 1);
@@ -462,7 +463,7 @@ addEventListener("keydown", (e) => {
   else if (e.key === "ArrowLeft" || e.key === "PageUp") go(page - 1);
 });
 
-// 쪽 번호 막대는 악보를 가리지 않게 잠시 뒤 숨고, 화면을 건드리면 다시 나옵니다
+// 휴대폰에서는 쪽 번호가 악보 위에 떠 있으므로 잠시 뒤 숨고, 화면을 건드리면 다시 나옵니다. 넓은 화면에서는 도구 막대 안에 있습니다
 let nt; function wake() { const n = $(".sc-nav"); n.classList.remove("rest"); clearTimeout(nt); nt = setTimeout(() => n.classList.add("rest"), 3000); }
 for (const t of ["pointerup", "pointermove", "focusin", "keydown"]) box.addEventListener(t, () => { if (!now) wake(); });
 
