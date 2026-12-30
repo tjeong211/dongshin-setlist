@@ -108,7 +108,7 @@ $("#redo").onclick = () => step(future, past);
 function buttons() {
   $("#undo").disabled = !past.length; $("#redo").disabled = !future.length;
   $("#prev").disabled = page === 0; $("#next").disabled = !doc || page >= doc.count - 1;
-  $(".sc-nav").hidden = $("#sc-send").hidden = !doc;
+  $(".sc-nav").hidden = $("#sc-send").hidden = !doc; wake();
   $("#count").textContent = doc ? `${page + 1} / ${doc.count}` : "";
 }
 
@@ -461,6 +461,10 @@ addEventListener("keydown", (e) => {
   else if (e.key === "ArrowRight" || e.key === "PageDown") go(page + 1);
   else if (e.key === "ArrowLeft" || e.key === "PageUp") go(page - 1);
 });
+
+// 쪽 번호 막대는 악보를 가리지 않게 잠시 뒤 숨고, 화면을 건드리면 다시 나옵니다
+let nt; function wake() { const n = $(".sc-nav"); n.classList.remove("rest"); clearTimeout(nt); nt = setTimeout(() => n.classList.add("rest"), 3000); }
+for (const t of ["pointerup", "pointermove", "focusin", "keydown"]) box.addEventListener(t, () => { if (!now) wake(); });
 
 let tt; function toast(t) { const e = $("#sc-toast"); e.textContent = t; e.hidden = false; clearTimeout(tt); tt = setTimeout(() => (e.hidden = true), 2800); }
 
