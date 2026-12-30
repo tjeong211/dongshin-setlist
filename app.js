@@ -37,7 +37,7 @@
       box.onchange = ({ target: i }) => { store.set(i.name, i.value); theme(); };
     }
     const pick = (name, value, on, body) => `<label><input type="radio" name="${name}" value="${value}"${on ? " checked" : ""}>${body}</label>`;
-    box.innerHTML = `<div class="th"><h2 id="lt">화면 색</h2><button class="ic" data-close aria-label="닫기">${ic("x")}</button></div>
+    box.innerHTML = `<div class="th"><h2 id="lt" tabindex="-1" autofocus>화면 색</h2><button class="ic" data-close aria-label="닫기">${ic("x")}</button></div>
       <fieldset class="md" aria-label="밝기">${pick("theme", "light", root.dataset.theme === "light", ic("sun") + "밝게")}${pick("theme", "dark", root.dataset.theme === "dark", ic("moon") + "어둡게")}</fieldset>
       <fieldset aria-label="색 조합">${COLORS.map(([id, name, ...c]) => pick("color", id, root.dataset.color === id, `${name}<span class="sw">${c.map((x) => `<i style="background:${x}"></i>`).join("")}</span>`)).join("")}</fieldset>`;
     box.showModal();
@@ -255,7 +255,7 @@
   /* 연습 일정: 시트의 '연습 일정' 탭에서 오늘부터의 연습을 보여줍니다 */
   function openPlan() {
     const t = page() === "retreat" && camp(), left = t && t.practices.filter((x) => x.date >= day), plans = t ? (left.length ? left : t.practices) : v.practices;
-    $("#plan").innerHTML = `<div class="th"><h2 id="pt">${t ? "수련회 " : ""}연습 일정</h2><button class="ic" data-close aria-label="닫기">${ic("x")}</button></div>
+    $("#plan").innerHTML = `<div class="th"><h2 id="pt" tabindex="-1" autofocus>${t ? "수련회 " : ""}연습 일정</h2><button class="ic" data-close aria-label="닫기">${ic("x")}</button></div>
       ${plans.length ? `<ul>${plans.map((x) => `<li><h3>${dayName(x.date)}<small>${near(x.date)}</small></h3><dl><dt>시간</dt><dd>${esc(x.time || NONE)}</dd>${x.what ? "" : `<dt>장소</dt><dd>${esc(x.place || NONE)}</dd>`}</dl>${x.what?.length ? `<ul class="wh">${x.what.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}</li>`).join("")}</ul>` : '<p class="msg">예정된 연습이 없습니다</p>'}`;
     $("#plan").showModal();
   }
@@ -292,7 +292,7 @@
     else if (!able) body = `<p>${apple ? "휴대폰 설정에서 iOS를 16.4 이상으로 업데이트해 주세요." : "이 브라우저는 알림을 받을 수 없습니다. 카톡에서 여셨다면 크롬으로 열어 주세요."}</p>`;
     else if (Notification.permission === "denied") body = "<p>이 기기에서 알림이 막혀 있습니다. 휴대폰 설정의 알림에서 이 앱(또는 브라우저)을 허용한 뒤 다시 열어 주세요.</p>";
     else body = `<p>${on ? "이 기기로 알림을 받고 있습니다." : "이번 주 콘티, 악보, 공지가 올라오거나 콘티가 바뀌면 이 기기로 알려 드립니다."}</p>${on ? "" : "<p>누르면 이 기기의 알림 주소가 알림 서비스 OneSignal에 저장됩니다. 언제든 끌 수 있습니다.</p>"}<p role="alert"></p><button class="p ${on ? "off" : ""}" data-push="${on ? "off" : "on"}" disabled>준비하는 중</button>`;
-    $("#push").innerHTML = `<div class="th"><h2 id="nt">알림 받기</h2><button class="ic" data-close aria-label="닫기">${ic("x")}</button></div>${body}`;
+    $("#push").innerHTML = `<div class="th"><h2 id="nt" tabindex="-1" autofocus>알림 받기</h2><button class="ic" data-close aria-label="닫기">${ic("x")}</button></div>${body}`;
     $("#push").showModal();
     const button = $("#push [data-push]");
     // 아이폰은 누른 바로 그 순간에만 허용을 물을 수 있어서, 미리 불러온 뒤 버튼을 켭니다
@@ -315,7 +315,7 @@
   let tempo = 0;
   function openTempo() {
     const s = songs()[cur], box = $("#tempo"), key = store.get("password");
-    box.innerHTML = `<form><div class="th"><h2 id="tt">${esc(s.title)}</h2><button type="button" class="ic" data-close aria-label="닫기">${ic("x")}</button></div>
+    box.innerHTML = `<form><div class="th"><h2 id="tt" tabindex="-1" autofocus>${esc(s.title)}</h2><button type="button" class="ic" data-close aria-label="닫기">${ic("x")}</button></div>
       <div class="tn"><button type="button" data-step="-1" aria-label="1 느리게">${ic("tl")}</button><output aria-live="polite"></output><button type="button" data-step="1" aria-label="1 빠르게">${ic("tr")}</button></div>
       <div class="ru" tabindex="-1" aria-hidden="true"><div style="width:calc(100% + ${(HIGH - LOW) * GAP}px)">${Array.from({ length: (HIGH - LOW) / 10 + 1 }, (_, i) => `<i style="left:calc(50cqw + ${i * 10 * GAP}px)">${LOW + i * 10}</i>`).join("")}</div></div>
       <label ${key ? "hidden" : ""}>팀 비밀번호<input type="password" autocomplete="off" value="${esc(key || "")}"></label><p role="alert"></p><button class="p">저장</button></form>`;
@@ -324,7 +324,6 @@
     const ruler = box.querySelector(".ru");
     ruler.onscroll = () => showTempo(LOW + Math.round(ruler.scrollLeft / GAP));
     setTempo(+s.bpm || 80);
-    box.querySelector("[data-step='1']").focus();
     box.querySelector("form").onsubmit = saveTempo;
   }
   function showTempo(n) { tempo = Math.min(HIGH, Math.max(LOW, n)); $("#tempo output").innerHTML = `${tempo}<small>BPM</small>`; }

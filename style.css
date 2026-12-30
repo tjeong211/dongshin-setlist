@@ -16,7 +16,7 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:var(--m)/1.4 "Pretendard Variable",Pretendard,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere;-webkit-text-size-adjust:100%;padding:calc(14px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) calc(116px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
 h1,h2,h3,p,ol,ul{margin:0;padding:0}ol,ul{list-style:none}
 button,input{font:inherit;color:inherit}button{border:0;background:none;padding:0;cursor:pointer}a{color:inherit;text-decoration:none}
-:focus-visible{outline:3px solid var(--act);outline-offset:2px}main:focus{outline:0}
+:focus-visible{outline:3px solid var(--act);outline-offset:2px}main:focus,.th h2:focus{outline:0}
 svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 [hidden]{display:none!important}
 .hd,main,#notice{max-width:1120px;margin-inline:auto}
