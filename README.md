@@ -18,3 +18,6 @@
 - 교회 계정으로 넘기는 방법은 [HANDOVER.md](HANDOVER.md)에 있습니다.
 - 아이콘은 [Material Design Icons](https://pictogrammers.com/library/mdi/)의 playlist-music입니다. (Apache 2.0)
 - 수련회 아이콘은 [Solar Icons](https://icon-sets.iconify.design/solar/bonfire-linear/)(480 Design)의 Bonfire Linear입니다. ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/))
+
+## 화면 색
+오른쪽 위 팔레트 버튼에서 밝기와 색 조합을 고릅니다. 고른 색은 그 기기에만 저장됩니다. 색을 더하거나 바꾸려면 `style.css`의 `:root[data-color=...]` 두 줄과 `app.js`의 `COLORS`를 함께 고칩니다.

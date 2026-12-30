@@ -9,6 +9,7 @@
     find: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>', open: '<path d="m5 9 7 7 7-7"/>', l: '<path d="m15 5-7 7 7 7"/>', r: '<path d="m9 5 7 7-7 7"/>', tl: '<path d="M16 5v14L6 12z"/>', tr: '<path d="M8 5v14l10-7z"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
     mega: '<path d="M4 10v4h4l9 5V5l-9 5zM20 10v4"/>',
     note: '<path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>',
+    color: '<path d="M12 3a9 9 0 1 0 0 18c1.6 0 2.2-1 1.8-2.2-.5-1.5.4-2.8 2-2.8H18a3 3 0 0 0 3-3c0-5.5-4-10-9-10z"/><path d="M7.5 12h.01M10 7.5h.01M15 7.5h.01" stroke-width="2.6"/>',
     bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4"/>',
     moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/>', sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M5 19l1.4-1.4M17.6 6.4 19 5"/>',
   };
@@ -20,17 +21,30 @@
 
   let data, v, day, error = "", cur = 0, month = "", showOld = false, query = "", formOpen = matchMedia("(min-width:700px)").matches, lastLoad = 0;
 
-  /* 밝은 모드와 어두운 모드: 기기 설정을 따르고, 버튼으로 바꾸면 기억합니다 */
-  const dark = matchMedia("(prefers-color-scheme:dark)");
-  function theme(set) {
-    if (set) store.set("theme", set);
-    const t = set || store.get("theme") || (dark.matches ? "dark" : "light");
-    document.documentElement.dataset.theme = t;
-    $("#theme").innerHTML = ic(t === "dark" ? "sun" : "moon");
-    $("#theme").setAttribute("aria-label", t === "dark" ? "밝은 모드로 바꾸기" : "어두운 모드로 바꾸기");
+  /* 화면 색: 밝은 모드와 어두운 모드는 기기 설정을 따르고, 직접 고르면 이 기기에 기억합니다. 실제 색은 style.css에 있습니다 */
+  const COLORS = [["", "기본 블루", "#3f51c4", "#edf0fa", "#23285c"], ["espresso", "에스프레소 & 크림", "#2c221e", "#eae3dc", "#9e8a78"], ["sage", "세이지 & 버터", "#4e6353", "#efe7c8", "#d8ddd4"], ["cobalt", "코발트 & 클라우드", "#1d4ed8", "#f3f4f6", "#111827"], ["terracotta", "테라코타 & 잉크", "#b85d3b", "#f4ece4", "#2b2b2b"]];
+  const dark = matchMedia("(prefers-color-scheme:dark)"), root = document.documentElement;
+  function theme() {
+    root.dataset.theme = store.get("theme") || (dark.matches ? "dark" : "light");
+    root.dataset.color = COLORS.some(([id]) => id && id === store.get("color")) ? store.get("color") : "";
   }
-  dark.addEventListener("change", () => theme());
-  $("#theme").onclick = () => theme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+  function openLook() {
+    let box = $("#look");
+    if (!box) {
+      box = document.body.appendChild(Object.assign(document.createElement("dialog"), { id: "look" }));
+      box.setAttribute("aria-labelledby", "lt");
+      box.onchange = ({ target: i }) => { store.set(i.name, i.value); theme(); };
+    }
+    const pick = (name, value, on, body) => `<label><input type="radio" name="${name}" value="${value}"${on ? " checked" : ""}>${body}</label>`;
+    box.innerHTML = `<div class="th"><h2 id="lt">화면 색</h2><button class="ic" data-close aria-label="닫기">${ic("x")}</button></div>
+      <fieldset class="md" aria-label="밝기">${pick("theme", "light", root.dataset.theme === "light", ic("sun") + "밝게")}${pick("theme", "dark", root.dataset.theme === "dark", ic("moon") + "어둡게")}</fieldset>
+      <fieldset aria-label="색 조합">${COLORS.map(([id, name, ...c]) => pick("color", id, root.dataset.color === id, `${name}<span class="sw">${c.map((x) => `<i style="background:${x}"></i>`).join("")}</span>`)).join("")}</fieldset>`;
+    box.showModal();
+  }
+  dark.addEventListener("change", theme);
+  $("#theme").innerHTML = ic("color");
+  $("#theme").setAttribute("aria-label", "화면 색 고르기");
+  $("#theme").onclick = openLook;
 
   /* 곡 하나에 붙는 부분들 */
   const chorus = (f) => (/^(후렴|chorus|ch|c)\s*\d*$/i.test(f.name) ? ' class="h"' : "");
