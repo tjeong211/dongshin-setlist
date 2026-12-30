@@ -117,7 +117,7 @@
 
   /* 화면 1: 이번 주 */
   function week() {
-    if (!shown()) return `<div class="msg">${korean(DATA.nextService(day))} 셋리스트가 아직 없습니다<small>인도자가 시트에 입력하면 여기에 바로 보입니다.</small></div>`;
+    if (!shown()) return `<div class="msg">${korean(DATA.nextService(day))} 셋리스트가 아직 없습니다<small>인도자가 시트에 입력하면 여기에 바로 보입니다.</small></div><button class="cta" data-plan>${ic("cal")}연습 일정 보기</button>`;
     const items = songs();
     let n = 0;
     cur = Math.min(cur, items.length - 1);
@@ -217,10 +217,10 @@
       sub = `${left < 0 ? "지난 예배" : left === 0 ? "오늘" : left === 1 ? "내일" : left + "일 뒤"}${time ? ", " + time : ""}, 인도 ${w.leader || NONE}`;
       list = playlist();
     }
-    $("#title").textContent = title; $("#team").hidden = title === CONFIG.teamName; $("#sub").textContent = sub;
+    $("#title").textContent = title; $("#team").hidden = p === "home" || p === "week"; $("#sub").textContent = sub;
     const a = $("#list");
     a.hidden = !list; a.href = list || "#"; a.innerHTML = `${ic("play")}${t ? "수련회" : esc(title)} 찬양 플리`;
-    $("#when").hidden = !v || !(p === "week" || (t && !old && t.practices.length)); $("#when").innerHTML = `${ic("cal")}연습 일정`;
+    $("#when").hidden = !v || !((p === "week" && w) || (t && !old && t.practices.length)); $("#when").innerHTML = `${ic("cal")}연습 일정`;
     document.title = title === CONFIG.teamName ? title : `${title} | ${CONFIG.teamName}`;
     main.innerHTML = v ? (old ? `<a class="back" href="${t ? "#retreat/" + t.start : "#past"}">${ic("l")}${t ? esc(t.name) : "지난 예배"}</a>${week()}` : PAGES[p]()) : `<div class="msg">셋리스트를 불러오지 못했습니다<small>${esc(error)}</small><button id="retry">다시 불러오기</button></div>`;
     const note = $("#notice");
