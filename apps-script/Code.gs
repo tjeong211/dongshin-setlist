@@ -149,7 +149,7 @@ function sync() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) return; // 다른 실행이 아직 끝나지 않았습니다
   const problems = [];
-  for (const step of [tidyFolders, linkScores, importDocs, importRetreats, sendNews, sendChanges, sendNotices, linkVideos, ...(otherChannel() ? [] : [updatePlaylist]), splitScores, splitRetreats]) { // 하나에 문제가 있어도 나머지는 합니다
+  for (const step of [tidyFolders, linkScores, importDocs, importRetreats, sendNews, sendChanges, sendNotices, linkVideos, ...(otherChannel() ? [] : [updatePlaylist]), splitScores, splitRetreats, splitLibrary]) { // 하나에 문제가 있어도 나머지는 합니다
     try { step(); SpreadsheetApp.flush(); } catch (e) { problems.push(e.message); }
   }
   lock.releaseLock();
@@ -241,21 +241,41 @@ function splitScores() {
   if (problems.length) throw new Error(problems.join("\n"));
 }
 
-// 파일이나 곡이 바뀌었을 때만 나눕니다. 세 번 실패하면 다시 올릴 때까지 멈춥니다
-function splitOnce(prop, k, file, songs, link) {
-  if (Date.now() - BEGAN > 150000) return [];
-  const props = PropertiesService.getScriptProperties(), stamp = ["v2", file.getId(), file.getLastUpdated().getTime(), ...songs.map((x) => x.title)].join(" ");
-  const [old, tries] = (props.getProperty(prop) || "").split("\n"), turn = old === stamp ? tries : "0";
-  if (turn === "ok" || +turn >= 3) return [];
-  props.setProperty(prop, `${stamp}\n${+turn + 1}`);
-  try {
-    const missing = splitScore(k, file, songs, link);
-    props.setProperty(prop, stamp + "\n" + (missing ? "ok" : turn)); // 시간이 모자라면 다음 번에 이어서 합니다
-    return missing && missing.length ? [`${k} 악보에서 제목을 찾지 못한 곡: ${missing.join(", ")}`] : [];
-  } catch (e) { return [`${k} 곡별 악보: ${e.message}`]; }
+// '찬양 라이브러리' 폴더에 직접 넣은 악보를 곡에 연결합니다.
+// 파일 이름이 곡명이면 그 파일을 그대로 쓰고, 여러 곡 묶음이면 곡 라이브러리에 있는 곡만 나눕니다. 기본 키가 다른 악보는 연결하지 않습니다.
+// 이름에 날짜가 있으면 더 최근 악보는 바꾸지 않고, 날짜가 없으면 빈 칸만 채웁니다
+function splitLibrary() {
+  if (typeof Drive === "undefined") return;
+  const lib = readTab("곡 라이브러리"), songs = lib.rows.map((r) => ({ title: norm(r[lib.at("곡명")]), key: norm(r[lib.at("기본 키")]) })).filter((x) => x.title);
+  const files = songFolder().getFiles(), used = scoreIds(), problems = [];
+  while (files.hasNext()) {
+    const f = files.next(), name = norm(f.getName()).replace(/(\.pdf)+$/i, "");
+    if (/ \d{6}\.pdf$/.test(f.getName()) || f.isTrashed() || f.getMimeType() !== "application/pdf" || used.has(f.getId())) continue; // 나눠 만든 파일이나 이미 연결한 파일
+    const one = songs.find((x) => flat(x.title) === flat(name) || flat(x.title) === flat(name.replace(/\([^)]*\)\s*$/, "")));
+    if (one) { linkSong(one.title, "123199", f); continue; } // 직접 넣은 한 곡 악보가 자동으로 나눈 것보다 먼저입니다
+    const day = (name.match(/(?:^|\D)(\d{6})(?!\d)/) || [])[1], k = day && isDate(day) ? day : "010100";
+    problems.push(...splitOnce("splitLibrary" + f.getId(), k, f, songs, linkSong, true));
+  }
+  if (problems.length) throw new Error(problems.join("\n"));
 }
 
-function splitScore(k, file, songs, link) {
+// 파일이나 곡이 바뀌었을 때만 나눕니다. 세 번 실패하면 6시간에 한 번만 다시 해 봅니다
+function splitOnce(prop, k, file, songs, link, library) {
+  if (Date.now() - BEGAN > 150000) return [];
+  const titles = songs.map((x) => x.title);
+  const props = PropertiesService.getScriptProperties(), stamp = ["v2", file.getId(), file.getLastUpdated().getTime(), ...(library ? [mark(titles.join("\n"))] : titles)].join(" ");
+  const [old, tries, at] = (props.getProperty(prop) || "").split("\n"), turn = old === stamp ? tries : "0";
+  if (turn === "ok" || (+turn >= 3 && Date.now() - (+at || 0) < 216e5)) return [];
+  props.setProperty(prop, `${stamp}\n${+turn + 1}\n${Date.now()}`);
+  try {
+    const missing = splitScore(k, file, songs, link, library);
+    props.setProperty(prop, stamp + "\n" + (missing ? "ok" : turn)); // 시간이 모자라면 다음 번에 이어서 합니다
+    if (library) return missing && missing.length === songs.length ? [`'${file.getName()}'에서 곡 라이브러리에 있는 곡을 찾지 못했습니다.`] : [];
+    return missing && missing.length ? [`${k} 악보에서 제목을 찾지 못한 곡: ${missing.join(", ")}`] : [];
+  } catch (e) { return [`${library ? file.getName() : k} 곡별 악보: ${e.message}`]; }
+}
+
+function splitScore(k, file, songs, link, library) {
   const lib = pdfLib(), pdf = now(lib.PDFDocument.load(new Uint8Array(file.getBlob().getBytes()), { updateMetadata: false })), count = pdf.getPageCount(), cache = CacheService.getScriptCache();
   if (count > 150) throw new Error(`${k} 악보가 150쪽을 넘어 곡별로 나누지 못했습니다.`);
   const take = (pages, name) => {
@@ -275,32 +295,64 @@ function splitScore(k, file, songs, link) {
     texts.push(text);
   }
   if (Date.now() - BEGAN > 180000) return null;
-  const found = matchPages(texts, songs.map((x) => x.title)), folder = songFolder();
+  const found = matchPages(texts, songs.map((x) => x.title), library && songs.map((x) => x.key)), folder = songFolder(), before = {}, old = [];
+  for (const files = folder.getFiles(); files.hasNext();) { const f = files.next(), n = f.getName(); (before[n] = before[n] || []).push(f); }
   for (const { title, key } of songs) {
     if (!found[title]) continue;
-    const name = `${title.replace(/[\\/]/g, " ")}${key ? ` (${key})` : ""} ${k}.pdf`, before = folder.getFilesByName(name), made = folder.createFile(take(found[title], name));
-    while (before.hasNext()) { const f = before.next(); if (f.getId() !== made.getId()) f.setTrashed(true); } // 같은 주 악보를 다시 올렸을 때 예전 것
+    // 묶음과 쪽이 전과 같으면 만들어 둔 파일을 그대로 씁니다. 그래야 그 악보에 해 둔 필기가 남습니다
+    const plain = title.replace(/[\\/]/g, " "), name = `${plain}${key ? ` (${key})` : ""} ${k}.pdf`, from = `${file.getId()} ${file.getLastUpdated().getTime()} ${found[title].join(",")}`;
+    const mine = Object.keys(before).filter((n) => n === `${plain} ${k}.pdf` || (n.startsWith(plain + " (") && n.endsWith(`) ${k}.pdf`))).flatMap((n) => before[n]), kept = mine.find((f) => f.getDescription() === from);
+    const made = kept || folder.createFile(take(found[title], name));
+    if (!kept) made.setDescription(from);
+    else if (kept.getName() !== name) kept.setName(name); // 키만 바뀜
     link(title, k, made);
+    old.push(...mine.filter((f) => f !== made));
+  }
+  if (old.length) { // 같은 날짜의 예전 악보. 다른 곳에서 아직 쓰고 있으면 남겨 둡니다
+    SpreadsheetApp.flush();
+    const used = scoreIds();
+    for (const f of old) if (!used.has(f.getId())) f.setTrashed(true);
   }
   return songs.map((x) => x.title).filter((t) => !found[t]);
 }
 
-// 쪽마다 어느 곡인지 정합니다. 제목이 없는 쪽은 앞 곡의 다음 쪽입니다.
-// 글자를 거의 읽지 못한 쪽은, 예배 순서에서 바로 다음 곡이 어디에도 없으면 그 곡으로 봅니다. 결과: { 곡명: [쪽 번호(0부터)] }
-function matchPages(texts, titles) {
+// 쪽마다 어느 곡인지 정합니다. 제목이 없는 쪽은 앞 곡의 다음 쪽입니다. 결과: { 곡명: [쪽 번호(0부터)] }
+// 콘티와 제목이 조금 다르면 비슷한 제목을 찾고, 그래도 없으면 앞뒤 곡 사이에서 하나만 비는 곡으로 봅니다. 모르는 곡은 앞 곡에 붙이지 않습니다.
+// keys: 곡 라이브러리 전체에서 찾을 때의 기본 키. 이때는 제목 줄이 분명하고 키가 같은 곡만 찾습니다
+function matchPages(texts, titles, keys) {
   const flat = (v) => norm(v).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
   const longest = (list) => list.filter((a) => !list.some((b) => b !== a && flat(b).includes(flat(a)))); // '은혜'와 '주의 은혜'가 함께 맞으면 긴 제목
+  const lines = texts.map((text) => String(text).split(/[\n\r\v]/).map((l) => norm(l).replace(/^(intro|outro|inst\w*)\s+(?=[^\s:([])/i, "")).filter(Boolean)); // 제목 옆의 Intro 표시는 뺍니다
+  const KEY = /\(\s*([A-Ga-g][#♯b♭]?)m?\s*([-~→]|\)|,)/, first = (v) => ((String(v).match(/[A-Ga-g][#♯b♭]?/) || [""])[0]).toUpperCase().replace("♯", "#").replace(/B$|♭/, (x, i) => (i ? "b" : x));
   // 제목 줄: 줄 전체가 제목이거나, 제목 바로 뒤에 (키)가 있음
-  const head = texts.map((text) => longest(titles.filter((t) => String(text).split(/[\n\r\v]/).some((l) => {
-    const cut = l.search(/\(\s*[A-Ga-g][#♯b♭]?m?\s*([-~→]|\)|,)/);
-    return flat(l) === flat(t) || (cut > 0 && flat(l.slice(0, cut)).endsWith(flat(t)));
+  const head = lines.map((page) => longest(titles.filter((t, n) => page.some((l, i) => {
+    const cut = l.search(KEY);
+    if (!keys) return flat(l) === flat(t) || (cut > 0 && flat(l.slice(0, cut)).endsWith(flat(t)));
+    return cut > 0 ? flat(l.slice(0, cut)) === flat(t) && (!keys[n] || first(keys[n]) === first(l.slice(cut))) : i < 6 && flat(l) === flat(t);
   }))));
+  // 목록에 없는 곡의 제목 줄: "다른 노래(G)". 코드나 송폼 줄은 뺍니다
+  const other = lines.map((page, i) => (head[i].length ? "" : (page.map((l) => (l.match(/^([^[\]:|]{2,50}?)\s*\(\s*[A-G][#♯b♭]?m?\s*(?:[-~→]\s*[A-G][#♯b♭]?m?\s*)*\)$|^([^[\]:|]{2,50}?)\s*\(MR\)$/) || []).slice(1).find(Boolean) || "").find((x) => /[가-힣]{2}|[a-z]{3}/.test(x) && !/^(solo|tag)\b/i.test(x)) || "")));
   const sure = new Set(head.flat()), found = {}, seen = (t) => sure.has(t) || texts.some((x) => flat(x).includes(flat(t)));
+  if (!keys) {
+    const take = (i, t) => { head[i] = [t]; other[i] = ""; sure.add(t); };
+    other.forEach((name, i) => { // 오타나 덧붙인 말
+      const best = name && titles.filter((t) => !sure.has(t)).map((t) => [alike(t, name), t]).sort((a, b) => b[0] - a[0])[0];
+      if (best && best[0] >= 0.6) take(i, best[1]);
+    });
+    other.forEach((name, i) => { // 이름이 전혀 다름: 앞뒤 곡 사이의 제목 하나와 모르는 제목 하나
+      if (!name) return;
+      const near = (step) => { let j = i + step; while (head[j] && !head[j].length) { if (other[j]) return null; j += step; } return head[j] ? titles.indexOf(head[j][step < 0 ? head[j].length - 1 : 0]) : step < 0 ? -1 : titles.length; };
+      const a = near(-1), b = near(1);
+      if (a !== null && b !== null && b - a === 2 && !seen(titles[a + 1])) take(i, titles[a + 1]);
+    });
+  }
+  // 표지: 글이 두세 줄뿐이고 예배 이름("Saturday Evening Service")이 있는 쪽
+  const cover = lines.map((page, i) => !head[i].length && page.length < 4 && page.some((l) => /\b(service|retreat)\b|예배$|수련회$/i.test(l)));
   let now = [];
   texts.forEach((text, i) => {
-    const loose = head[i].length ? [] : longest(titles.filter((t) => !sure.has(t) && flat(text).includes(flat(t))));
-    const next = titles[titles.indexOf(now[now.length - 1]) + 1], blind = flat(text).length < 15 && next && !seen(next);
-    now = head[i].length ? head[i] : loose.length ? loose : blind ? [next] : now.slice(-1);
+    const loose = keys || head[i].length ? [] : longest(titles.filter((t) => !sure.has(t) && flat(text).includes(flat(t))));
+    const next = titles[titles.indexOf(now[now.length - 1]) + 1], blind = !keys && flat(text).length < 15 && next && !seen(next); // 글자를 거의 읽지 못한 쪽은, 바로 다음 곡이 어디에도 없으면 그 곡
+    now = head[i].length ? head[i] : loose.length ? loose : blind ? [next] : other[i] || cover[i] ? [] : now.slice(-1);
     for (const t of now) (found[t] = found[t] || []).push(i);
   });
   return found;
