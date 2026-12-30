@@ -18,7 +18,7 @@ const RETREAT_TABS = {
   "수련회 예배": [["날짜", 110], ["수련회", 200], ["예배", 120], ["시간", 110], ["인도자", 110], ["악보 PDF", 260], ["찬양 플리", 260], ["드럼", 110], ["피아노", 110], ["세컨", 110], ["일렉", 110], ["베이스", 110], ["보컬", 320]],
   "수련회 연습": [["날짜", 110], ["수련회", 200], ["시간", 220], ["내용", 400]],
 };
-const VERSION = "18"; // 스크립트 번호. 실행 로그 첫 줄에 나옵니다
+const VERSION = "19"; // 스크립트 번호. 실행 로그 첫 줄에 나옵니다
 const BEGAN = Date.now(); // 한 번에 6분까지만 실행되므로, 오래 걸리는 일은 다음 번으로 넘깁니다
 const PAGE_URL = "https://tjeong211.github.io/dongshin-setlist/"; // 알림을 누르면 열리는 주소
 const VIDEO_CHANNEL = "UCx1dpXxe_tQwFRy8ueDP5KA"; // 매주 "[주일 찬양] 12/20/2026" 영상이 올라오는 유튜브 채널(@dongshinyam)
@@ -256,7 +256,7 @@ function splitOnce(prop, k, file, songs, link, library) {
   const say = (text) => console.log(`${file.getName()}: ${text}`); // 실행 로그에서 어디까지 했는지 볼 수 있게 합니다
   if (Date.now() - BEGAN > 150000) { say("시간이 모자라 다음 번에 합니다."); return []; }
   const titles = songs.map((x) => x.title);
-  const props = PropertiesService.getScriptProperties(), stamp = [library ? "v3" : "v2", file.getId(), file.getLastUpdated().getTime(), ...(library ? [mark(titles.join("\n"))] : titles)].join(" ");
+  const props = PropertiesService.getScriptProperties(), stamp = [library || prop.startsWith("splitRetreat") ? "v3" : "v2", file.getId(), file.getLastUpdated().getTime(), ...(library ? [mark(titles.join("\n"))] : titles)].join(" ");
   const [old, tries, at, why, by] = (props.getProperty(prop) || "").split("\n"), turn = old === stamp && (tries === "ok" || by === VERSION) ? tries : "0"; // 예전 스크립트에서 실패한 것은 세지 않습니다
   if (turn === "ok") return [];
   if (+turn >= 3 && Date.now() - (+at || 0) < 216e5) { say(`세 번 실패해 6시간에 한 번만 다시 합니다. 이유: ${why || "적힌 내용 없음"}`); return []; }
@@ -328,6 +328,12 @@ function matchPages(texts, titles, keys) {
     if (!keys) return flat(l) === flat(t) || (cut > 0 && flat(l.slice(0, cut)).endsWith(flat(t)));
     return cut > 0 ? flat(l.slice(0, cut)) === flat(t) && (!keys[n] || first(keys[n]) === first(l.slice(cut))) : i < 6 && flat(l) === flat(t);
   }))));
+  // 두 곡을 이어 부르는 악보: "성령의 불타는 교회•부흥 있으리라". 어떤 PDF는 띄어쓰기가 0으로 읽힙니다
+  const medley = lines.map((page) => (keys ? [] : page.map((l) => {
+    const parts = l.replace(/([가-힣])0(?=[가-힣])/g, "$1 ").split(/[•·&+/]/).map(flat);
+    return parts.length < 2 ? [] : [...new Set(parts.flatMap((x) => longest(titles.filter((t) => x.endsWith(flat(t))))))];
+  }).find((x) => x.length > 1) || []));
+  medley.forEach((list, i) => { if (list.length) head[i] = list; });
   // 목록에 없는 곡의 제목 줄: "다른 노래(G)". 코드나 송폼 줄은 뺍니다
   const other = lines.map((page, i) => (head[i].length ? "" : (page.map((l) => (l.match(/^([^[\]:|]{2,50}?)\s*\(\s*[A-G][#♯b♭]?m?\s*(?:[-~→]\s*[A-G][#♯b♭]?m?\s*)*\)$|^([^[\]:|]{2,50}?)\s*\(MR\)$/) || []).slice(1).find(Boolean) || "").find((x) => /[가-힣]{2}|[a-z]{3}/.test(x) && !/^(solo|tag)\b/i.test(x)) || "")));
   const sure = new Set(head.flat()), found = {}, seen = (t) => sure.has(t) || texts.some((x) => flat(x).includes(flat(t)));
@@ -337,6 +343,10 @@ function matchPages(texts, titles, keys) {
       const best = name && titles.filter((t) => !sure.has(t)).map((t) => [alike(t, name), t]).sort((a, b) => b[0] - a[0])[0];
       if (best && best[0] >= 0.6) take(i, best[1]);
     });
+    for (const t of titles.filter((x) => !seen(x))) { // 키가 안 적힌 제목의 오타: "높은 산이 흔들리고"
+      const best = lines.flatMap((page, i) => (head[i].length || other[i] ? [] : page.filter((l) => Math.abs(flat(l).length - flat(t).length) < 3).map((l) => [alike(t, l), i]))).sort((a, b) => b[0] - a[0])[0];
+      if (best && best[0] >= 0.75) take(best[1], t);
+    }
     other.forEach((name, i) => { // 이름이 전혀 다름: 앞뒤 곡 사이의 제목 하나와 모르는 제목 하나
       if (!name) return;
       const near = (step) => { let j = i + step; while (head[j] && !head[j].length) { if (other[j]) return null; j += step; } return head[j] ? titles.indexOf(head[j][step < 0 ? head[j].length - 1 : 0]) : step < 0 ? -1 : titles.length; };
@@ -345,13 +355,16 @@ function matchPages(texts, titles, keys) {
     });
   }
   // 표지: 글이 두세 줄뿐이고 예배 이름("Saturday Evening Service")이 있는 쪽
-  const cover = lines.map((page, i) => !head[i].length && page.length < 4 && page.some((l) => /\b(service|retreat)\b|예배$|수련회$/i.test(l)));
-  let now = [];
+  const cover = lines.map((page, i) => !head[i].length && page.length < 4 && page.some((l) => /\b(service|retreat|night)\b|예배$|수련회$/i.test(l)));
+  let now = [], both = []; // both: 이어 부르는 두 곡. 다음 쪽도 두 곡 모두의 것입니다
   texts.forEach((text, i) => {
     const loose = keys || head[i].length ? [] : longest(titles.filter((t) => !sure.has(t) && flat(text).includes(flat(t))));
     const next = titles[titles.indexOf(now[now.length - 1]) + 1], blind = !keys && flat(text).length < 15 && next && !seen(next); // 글자를 거의 읽지 못한 쪽은, 바로 다음 곡이 어디에도 없으면 그 곡
-    now = head[i].length ? head[i] : loose.length ? loose : blind ? [next] : other[i] || cover[i] ? [] : now.slice(-1);
-    for (const t of now) (found[t] = found[t] || []).push(i);
+    if (medley[i].length) both = medley[i];
+    const on = now.length > 1 && now.every((t) => both.includes(t)) && head[i].every((t) => both.includes(t)); // 이어 부르는 악보의 다음 쪽
+    now = head[i].length && !on ? head[i] : loose.length ? loose : blind ? [next] : other[i] || cover[i] ? [] : on ? now : now.slice(-1);
+    const again = (j) => flat(text).length > 100 && texts[j] === text; // 묶음에 똑같은 쪽이 또 있으면 한 번만
+    for (const t of now) if (!(found[t] = found[t] || []).some(again)) found[t].push(i);
   });
   return found;
 }
