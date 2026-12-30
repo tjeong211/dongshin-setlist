@@ -53,11 +53,15 @@
     : s.form.length ? `<ol class="fm" aria-label="송폼">${s.form.map((f) => `<li${chorus(f)}>${esc(f.text)}</li>`).join("")}</ol>` : `<p class="fm"><span>송폼 ${NONE}</span></p>`);
   const ext = (href, label, icon, cls = "") => `<a class="${cls}" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${ic(icon)}${label}</a>`;
   const tube = (s) => (s.youtube ? [s.youtube, ...(s.more || [])].map((u, i) => ext(u, "유튜브" + (i ? " " + (i + 1) : ""), "play")).join("") : `<span class="none">유튜브 ${NONE}</span>`);
+  // 악보 버튼. sheetMusicMode가 "embed"면 앱 안에서(score.js), "drive"면 새 탭에서 엽니다
+  const scoreView = (pdf, name, label, cls = "", icon = true) => (embed ? `<button class="${cls}" data-view="${esc(pdf.id)}" data-name="${esc(name)}">${icon ? ic("doc") : ""}${label}</button>` : icon ? ext(pdf.view, label, "doc", cls) : `<a href="${esc(pdf.view)}" target="_blank" rel="noopener noreferrer" aria-label="악보 보기">${label}</a>`);
+  const scoreDown = (pdf, name) => (embed ? `<button data-down="${esc(pdf.id)}" data-name="${esc(name)}">${ic("down")}다운로드</button>` : ext(pdf.download, "다운로드", "down"));
+  const scoreName = (w) => `${w.retreat ? w.name : korean(w.date)} 악보`;
   function pdfButtons(w) {
     if (w.retreat && !w.pdf && !w.pdfProblem && w.items.some((x) => x.pdf)) return ""; // 곡마다 악보 버튼이 있습니다
     const video = w.video ? ext(w.video, "모니터 영상", "play") : "";
     if (!w.pdf) return `<div class="bt pdf">${video}<span class="none">${w.pdfProblem ? "악보 링크 확인 필요" : w.date < day ? "악보 없음" : "악보 준비 중"}</span></div>`;
-    return `<div class="bt pdf">${embed ? `<button class="p" data-view>${ic("doc")}악보 보기</button>` : ext(w.pdf.view, "악보 보기", "doc", "p")}${ext(w.pdf.download, "다운로드", "down")}</div>${video && `<div class="bt pdf">${video}</div>`}`;
+    return `<div class="bt pdf">${scoreView(w.pdf, scoreName(w), "악보 보기", "p")}${scoreDown(w.pdf, scoreName(w))}</div>${video && `<div class="bt pdf">${video}</div>`}`;
   }
 
   /* 카톡에 붙여넣을 글: 팀에서 쓰던 모양 그대로 */
@@ -97,7 +101,7 @@
     // 한 줄에 세 곡. 남는 곡은 마지막 줄을 채우고, 네 곡이면 두 줄로 나눕니다
     const wide = (i) => (n === 4 || (n % 3 === 2 && i >= n - 2) ? " two" : n % 3 === 1 && i === n - 1 ? " one" : "");
     const tile = (x, i) => { const id = videoId(x.youtube), c = `${color(i)}${wide(i)}`; return id ? `<a class="${c}" href="${esc(x.youtube)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(x.title)} 듣기"><b>${esc(x.title)}</b><img src="https://i.ytimg.com/vi/${id}/mqdefault.jpg" alt="" referrerpolicy="no-referrer"><i>${ic("play")}</i></a>` : `<div class="${c}"><b>${esc(x.title)}</b></div>`; };
-    const score = !w?.pdf ? "" : embed ? `<button data-view>${ic("doc")}악보 보기</button>` : ext(w.pdf.view, "악보 보기", "doc"), play = list ? ext(list, "플리 듣기", "play") : "";
+    const score = !w?.pdf ? "" : scoreView(w.pdf, scoreName(w), "악보 보기"), play = list ? ext(list, "플리 듣기", "play") : "";
     // 연습 날과 예배 날에는 악보 버튼이, 평소에는 플리 버튼이 앞에 크게 나옵니다
     const buttons = (soon === 0 || w?.date === day ? [score, play] : [play, score]).filter(Boolean);
     const album = w ? `<section class="alb" aria-label="플리"><div class="tiles">${songs().map(tile).join("")}</div><h2>${dayName(w.date)} 플리</h2><p>${w !== v.week ? `${korean(DATA.nextService(day))} 콘티는 아직 준비 중입니다` : `${n}곡${songs().some((x) => videoId(x.youtube)) ? ", 그림을 누르면 그 곡만 듣기" : ""}`}</p>${buttons.length ? `<div class="hb">${buttons.join("")}</div>` : ""}</section>`
@@ -105,7 +109,7 @@
     const rows = [
       p && `<li><i class="c2">${ic("cal")}</i><span><b>${soon < 2 ? near(p.date) : soon < 7 ? DATA.weekday(p.date) + "요일에" : korean(p.date) + "에"} 연습이 있어요</b><small>${esc([p.time || "시간 " + NONE, p.place].filter(Boolean).join(", "))}</small></span><button data-plan>${near(p.date)}</button></li>`,
       w && changed().length && `<li><i class="c3">${ic("swap")}</i><span><b>콘티가 바뀌었어요</b><small>${esc(`${changed()[0].title}: ${changed()[0].what}`)}${changed().length > 1 ? ` 외 ${changed().length - 1}개` : ""}</small></span><a href="#week" aria-label="바뀐 콘티 보기">보기</a></li>`,
-      v.week?.pdf && `<li><i class="c1">${ic("doc")}</i><span><b>악보가 올라왔어요</b><small>${dayName(w.date)}</small></span>${embed ? "<button data-view>보기</button>" : `<a href="${esc(w.pdf.view)}" target="_blank" rel="noopener noreferrer" aria-label="악보 보기">보기</a>`}</li>`,
+      v.week?.pdf && `<li><i class="c1">${ic("doc")}</i><span><b>악보가 올라왔어요</b><small>${dayName(w.date)}</small></span>${scoreView(w.pdf, scoreName(w), "보기", "", false)}</li>`,
       seen && DATA.daysBetween(seen.date, day) < 14 && `<li><i class="c4">${ic("play")}</i><span><b>모니터 영상이 올라왔어요</b><small>${dayName(seen.date)}</small></span><a href="${esc(seen.video)}" target="_blank" rel="noopener noreferrer" aria-label="모니터 영상 보기">보기</a></li>`,
     ].filter(Boolean);
     return `<div class="home">${album}<section class="news"><h2>소식</h2>${v.notices.map((x) => `<div class="pin"><p>${ic("mega")}공지</p><b>${esc(x.text)}</b></div>`).join("")}${rows.length ? `<ul>${rows.join("")}</ul>` : v.notices.length ? "" : '<div class="msg">새 소식이 없습니다</div>'}</section></div>`;
@@ -122,7 +126,7 @@
     const mark = (x) => { const c = news.find((n) => n.title === x.title && n.what !== "빠진 곡"); return c ? `<small class="ch">${c.what === "새 곡" ? "새로 들어온 곡" : "변경됨, " + esc(c.what)}</small>` : ""; };
     const rows = shown().items.map((x) => { if (x.part) return `<li class="part">${esc(x.part)}</li>`; const i = n++; return `<li><button class="o" data-go="${i}" ${i === cur ? 'aria-current="true"' : ""}><span class="key ${color(i)}">${i + 1}</span><span><b>${esc(x.title)}</b>${mark(x)}${x.memo ? `<small>${esc(x.memo)}</small>` : ""}</span><span class="n">${esc(x.key || NONE)}<small>키</small></span><span class="n">${esc(x.bpm || NONE)}<small>BPM</small></span></button></li>`; }).join("");
     const mem = shown().members, ab = Object.entries(CONFIG.abbreviations || {});
-    return `<div class="wk">${pdfButtons(shown())}<section class="now" aria-label="고른 곡"><div class="cov ${color(cur)}"><h2>${esc(s.title)}</h2><div class="hero"><div class="k${long(s.key || NONE)}">${esc(s.key || NONE)}</div>${CONFIG.saveUrl ? `<button class="b" data-bpm aria-label="BPM ${esc(s.bpm || NONE)}, 고치기">` : `<div class="b">`}${esc(s.bpm || NONE)}<small>BPM, 박자 ${esc(s.meter || NONE)}</small>${CONFIG.saveUrl ? "</button>" : "</div>"}</div></div>${s.memo ? `<p class="memo">${esc(s.memo)}</p>` : ""}<div class="bt"><button data-form aria-expanded="${formOpen}">${ic("open")}송폼 ${formOpen ? "접기" : "보기"}</button>${shown().retreat && s.pdf ? ext(s.pdf.view, "악보", "doc") : ""}${tube(s)}</div>${formOpen ? form(s) : ""}</section>
+    return `<div class="wk">${pdfButtons(shown())}<section class="now" aria-label="고른 곡"><div class="cov ${color(cur)}"><h2>${esc(s.title)}</h2><div class="hero"><div class="k${long(s.key || NONE)}">${esc(s.key || NONE)}</div>${CONFIG.saveUrl ? `<button class="b" data-bpm aria-label="BPM ${esc(s.bpm || NONE)}, 고치기">` : `<div class="b">`}${esc(s.bpm || NONE)}<small>BPM, 박자 ${esc(s.meter || NONE)}</small>${CONFIG.saveUrl ? "</button>" : "</div>"}</div></div>${s.memo ? `<p class="memo">${esc(s.memo)}</p>` : ""}<div class="bt"><button data-form aria-expanded="${formOpen}">${ic("open")}송폼 ${formOpen ? "접기" : "보기"}</button>${shown().retreat && s.pdf ? scoreView(s.pdf, s.title, "악보") : ""}${tube(s)}</div>${formOpen ? form(s) : ""}</section>
       <div class="col"><section class="side"><div class="sh"><h2>예배 순서</h2><button data-copy="set">카톡용 복사</button></div>${gone.length || order ? `<p class="ch">${[order && "순서가 바뀌었습니다", gone.length && "빠진 곡: " + esc(gone.join(", "))].filter(Boolean).join("<br>")}</p>` : ""}<ol>${rows}</ol></section>${mem?.length ? `<section class="side"><div class="sh"><h2>${esc(memberTitle())}</h2><button data-copy="mem">복사</button></div><dl>${mem.map(([p, names]) => `<div><dt>${esc(p)}</dt><dd>${names.split(/\s*,\s*/).map((n, i, all) => `<span>${esc(n)}${i < all.length - 1 ? "," : ""}</span>`).join(" ")}</dd></div>`).join("")}</dl></section>` : ""}${ab.length ? `<details class="side ab"><summary>송폼 약어 보기${ic("open")}</summary><dl>${ab.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join("")}</dl></details>` : ""}</div></div>`;
   }
 
@@ -130,7 +134,7 @@
   const plain = (s) => s.toLowerCase().replace(/\s/g, "");
   // 적히지 않은 것은 '미정'이라고 쓰지 않고 숨깁니다
   const card = (s, info) => {
-    const more = [s.meter && `<small>박자 ${esc(s.meter)}</small>`, s.form.length && form(s), s.pdf && `<div class="bt">${ext(s.pdf.view, "악보 보기", "doc", "p")}${ext(s.pdf.download, "다운로드", "down")}</div>`, s.youtube && `<div class="bt">${tube(s)}</div>`].filter(Boolean);
+    const more = [s.meter && `<small>박자 ${esc(s.meter)}</small>`, s.form.length && form(s), s.pdf && `<div class="bt">${scoreView(s.pdf, s.title, "악보 보기", "p")}${scoreDown(s.pdf, s.title)}</div>`, s.youtube && `<div class="bt">${tube(s)}</div>`].filter(Boolean);
     return `<details data-title="${esc(s.title)}"><summary>${s.key ? keyBox(s.key) : `<span class="key">${ic("note")}</span>`}<span><b>${esc(s.title)}</b>${info}</span><span class="n">${s.bpm ? `${esc(s.bpm)}<small>BPM</small>` : ""}</span>${ic("open")}</summary><div class="more">${more.join("") || "<small>아직 적힌 내용이 없습니다</small>"}</div></details>`;
   };
   // 넓은 화면에서는 왼쪽과 오른쪽을 따로 쌓아서, 한쪽 곡을 펼쳐도 다른 쪽이 움직이지 않습니다
@@ -176,11 +180,12 @@
     return `<p class="cnt">${all.size}곡</p>${lib([...all.values()].map((x) => card({ ...x, form: x.form.length ? x.form : x.at.map((a) => a[1].form).find((f) => f.length) || [] }, `<small>${x.at.map(([s, y]) => esc(s.name + (y.key !== x.key ? ` (${y.key})` : ""))).join(", ")}</small>`)))}`;
   }
 
-  /* 악보 화면: sheetMusicMode가 "embed"일 때만 씁니다 */
-  function openViewer() {
-    const { pdf, date } = shown();
-    $("#viewer").innerHTML = `<div class="st"><button class="ic" data-close aria-label="악보 닫기">${ic("x")}</button><h2>${korean(date)} 악보</h2><a href="${esc(pdf.view)}" target="_blank" rel="noopener noreferrer">Drive에서 열기</a></div><div class="pap">${sample ? "<p>샘플이라 악보 파일이 없습니다.<br>시트를 연결하면 여기에 악보가 보입니다.</p>" : `<iframe src="${esc(pdf.embed)}" title="${korean(date)} 악보" allow="fullscreen"></iframe>`}</div>`;
-    $("#viewer").showModal();
+  /* 악보 화면: 처음 누를 때 score.js를 불러옵니다 */
+  let late = false; // 악보를 보는 동안 새 내용이 왔는지
+  async function score(what, id, name) {
+    if (sample) return toast("샘플이라 악보 파일이 없습니다");
+    try { const s = await import("./score.js"); await (what === "open" ? s.open(id, name) : s.download(id, name, toast)); }
+    catch (e) { console.error(e); toast("악보 화면을 열지 못했습니다. 인터넷을 확인해 주세요."); }
   }
 
   const PAGES = { home, week, library, past, retreat };
@@ -242,6 +247,7 @@
     try { data = await DATA.load(); error = ""; readAt = Date.now(); if (!sample) store.set(SAVED, JSON.stringify({ at: readAt, data })); } catch (e) { error = e.message; }
     if (DATA.today() === d0 && before && JSON.stringify(data) === before && hadError === error) return;
     refresh();
+    if ($("#viewer").open) late = true;
     if ($("#viewer").open || $("#tempo").open || $("#plan").open || $("#push").open) return; // 악보를 보는 중에는 화면을 바꾸지 않습니다
     if (page() === "library" && $("#q") && !hadError && !error) $("#hits").innerHTML = songList(); else draw();
   }
@@ -358,7 +364,8 @@
     else if (d.push) setPush(b);
     else if (d.copy) navigator.clipboard.writeText(d.copy === "mem" ? memberText() : setText()).then(() => toast("복사했습니다. 카톡에 붙여넣으세요."), () => toast("복사하지 못했습니다. 다시 눌러 주세요."));
     else if (d.go) { cur = +d.go; draw(); $(`[data-go="${cur}"]`).focus({ preventScroll: true }); if ($(".cov").getBoundingClientRect().top < 0) $(".cov").scrollIntoView(); }
-    else if ("view" in d) openViewer();
+    else if (d.view) score("open", d.view, d.name);
+    else if (d.down) score("download", d.down, d.name);
     else if ("form" in d) { formOpen = !formOpen; draw(); $("[data-form]").focus({ preventScroll: true }); }
     else if ("close" in d) b.closest("dialog").close();
     else if ("bpm" in d) openTempo();
@@ -367,7 +374,7 @@
     else if (d.day) { allSongs = d.day === "all"; if (!allSongs) campDay = d.day; draw(); $(`[data-day="${d.day}"]`)?.focus({ preventScroll: true }); }
     else if ("old" in d) { showOld = !showOld; draw(); $("[data-old]")?.focus({ preventScroll: true }); }
   });
-  $("#viewer").addEventListener("close", () => { $("#viewer").innerHTML = ""; draw(); $("[data-view]")?.focus(); });
+  $("#viewer").addEventListener("close", () => { if (late) { late = false; draw(); } });
   document.addEventListener("input", (e) => { if (e.target.id === "q") { query = e.target.value.trim(); $("#hits").innerHTML = songList(); } });
   addEventListener("hashchange", () => { for (const id of ["#tempo", "#plan", "#push"]) if ($(id).open) $(id).close(); if ($("#viewer").open) $("#viewer").close(); cur = 0; draw(); scrollTo({ top: 0, behavior: "instant" }); });
   // 화면으로 돌아왔을 때 날짜가 바뀌었거나 1분이 지났으면 시트를 다시 읽습니다
@@ -376,7 +383,7 @@
   addEventListener("online", load);
 
   // 앱을 고쳐 올렸을 때: 브라우저에 저장된 예전 파일로 열렸으면 새 파일을 받아 한 번 새로 엽니다
-  const FILES = ["./", "style.css", "config.js", "sample-data.js", "data.js", "app.js"];
+  const FILES = ["./", "style.css", "config.js", "sample-data.js", "data.js", "app.js", "score.js", "score.css"];
   const get = (cache) => Promise.all(FILES.map((f) => fetch(f, { cache }).then((r) => (r.ok ? r : Promise.reject()))));
   const text = (list) => Promise.all(list.map((r) => r.text())).then((t) => t.join("\n"));
   const opened = get("force-cache").then(text);
@@ -385,7 +392,7 @@
     try {
       const old = await opened, fresh = await get("no-cache"), copy = fresh.map((r) => r.clone());
       if (old === (await text(fresh))) return;
-      if (window.caches) await caches.open("app").then((c) => Promise.all(copy.map((r, i) => c.put(FILES[i], r)))); // 여섯 개를 모두 받은 뒤에 함께 바꿉니다
+      if (window.caches) await caches.open("app").then((c) => Promise.all(copy.map((r, i) => c.put(FILES[i], r)))); // 여덟 개를 모두 받은 뒤에 함께 바꿉니다
       if (document.querySelector("dialog[open]") || query || Date.now() - sessionStorage.getItem("updated") < 6e5) return;
       sessionStorage.setItem("updated", Date.now());
       location.reload();

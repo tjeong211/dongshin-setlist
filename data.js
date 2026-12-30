@@ -36,7 +36,7 @@
       const id = u.pathname.match(/\/file\/d\/([\w-]+)/)?.[1] || u.searchParams.get("id");
       if (u.hostname !== "drive.google.com" || !/^[\w-]+$/.test(id || "")) throw 0;
       const rk = u.searchParams.get("resourcekey"), key = rk ? "resourcekey=" + encodeURIComponent(rk) : "", file = "https://drive.google.com/file/d/" + id;
-      return { pdfProblem: false, pdf: { view: file + "/view" + (key && "?" + key), embed: file + "/preview" + (key && "?" + key), download: `https://drive.google.com/uc?export=download&id=${id}${key && "&" + key}` } };
+      return { pdfProblem: false, pdf: { id, view: file + "/view" + (key && "?" + key), download: `https://drive.google.com/uc?export=download&id=${id}${key && "&" + key}` } };
     } catch { return { pdf: null, pdfProblem: true }; } // 글자는 있는데 Drive 파일 링크가 아님
   }
 

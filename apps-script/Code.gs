@@ -1125,6 +1125,35 @@ function doPost(e) {
   return ContentService.createTextOutput(JSON.stringify(answer)).setMimeType(ContentService.MimeType.JSON);
 }
 
+// 앱에서 악보를 열 때 PDF를 보내 줍니다. 누구나 부를 수 있는 주소이므로 시트의 '악보 PDF' 칸에 적힌 파일만 보내고, 드라이브의 다른 파일은 보내지 않습니다
+function doGet(e) {
+  let answer;
+  try { answer = getScore((e && e.parameter) || {}); }
+  catch (error) { console.error(error); answer = { error: "악보를 가져오지 못했습니다. 잠시 뒤 다시 열어 주세요." }; }
+  return ContentService.createTextOutput(JSON.stringify(answer)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// have: 기기에 저장해 둔 악보가 고쳐진 때. 그대로면 파일을 다시 보내지 않습니다
+function getScore({ score, have }) {
+  const id = String(score || "");
+  if (!/^[\w-]{10,}$/.test(id) || !scoreIds().has(id)) return { error: "시트에 연결된 악보가 아닙니다." };
+  const file = DriveApp.getFileById(id), at = String(file.getLastUpdated().getTime());
+  if (file.isTrashed() || file.getMimeType() !== "application/pdf") return { error: "악보 파일이 없거나 PDF가 아닙니다." };
+  if (have === at) return { ok: true, at, same: true };
+  if (file.getSize() > 30e6) return { error: "악보 파일이 30MB를 넘어 앱에서 열 수 없습니다." };
+  return { ok: true, at, data: Utilities.base64Encode(file.getBlob().getBytes()) };
+}
+
+function scoreIds() {
+  const ids = new Set();
+  for (const name of ["주간 정보", "곡 라이브러리", "수련회 예배", "수련회 콘티"]) {
+    if (!SpreadsheetApp.getActive().getSheetByName(name)) continue;
+    const { rows, at } = readTab(name), i = at("악보 PDF");
+    if (i >= 0) for (const r of rows) { const m = String(r[i]).match(/\/file\/d\/([\w-]+)/) || String(r[i]).match(/[?&]id=([\w-]+)/); if (m) ids.add(m[1]); }
+  }
+  return ids;
+}
+
 // 이미 있는 곡의 BPM 칸만 고칠 수 있습니다
 function saveBpm({ title, bpm, password }) {
   const word = PropertiesService.getScriptProperties().getProperty("password"), cache = CacheService.getScriptCache(), wrong = +(cache.get("wrong") || 0);
