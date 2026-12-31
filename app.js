@@ -107,7 +107,7 @@
     const album = w ? `<section class="alb" aria-label="플리"><div class="tiles">${songs().map(tile).join("")}</div><h2>${dayName(w.date)} 플리</h2><p>${w !== v.week ? `${korean(DATA.nextService(day))} 콘티는 아직 준비 중입니다` : `${n}곡${songs().some((x) => videoId(x.youtube)) ? ", 그림을 누르면 그 곡만 듣기" : ""}`}</p>${buttons.length ? `<div class="hb">${buttons.join("")}</div>` : ""}</section>`
       : `<div class="msg">${korean(DATA.nextService(day))} 셋리스트가 아직 없습니다<small>올라오면 여기에 플리가 보입니다.</small></div>`;
     const rows = [
-      p && `<li><i class="c2">${ic("cal")}</i><span><b>${soon < 2 ? near(p.date) : soon < 7 ? DATA.weekday(p.date) + "요일에" : korean(p.date) + "에"} 연습이 있어요</b><small>${esc([p.time || "시간 " + NONE, p.place].filter(Boolean).join(", "))}</small></span><button data-plan>${near(p.date)}</button></li>`,
+      p && `<li><i class="c2">${ic("cal")}</i><span><b>${soon < 2 ? near(p.date) : soon < 7 ? DATA.weekday(p.date) + "요일에" : korean(p.date) + "에"} ${p.camp ? "수련회 " : ""}연습이 있어요</b><small>${esc([p.time || "시간 " + NONE, p.place].filter(Boolean).join(", "))}</small></span><button data-plan>${near(p.date)}</button></li>`,
       w && changed().length && `<li><i class="c3">${ic("swap")}</i><span><b>콘티가 바뀌었어요</b><small>${esc(`${changed()[0].title}: ${changed()[0].what}`)}${changed().length > 1 ? ` 외 ${changed().length - 1}개` : ""}</small></span><a href="#week" aria-label="바뀐 콘티 보기">보기</a></li>`,
       v.week?.pdf && `<li><i class="c1">${ic("doc")}</i><span><b>악보가 올라왔어요</b><small>${dayName(w.date)}</small></span>${scoreView(w.pdf, scoreName(w), "보기", "", false)}</li>`,
       seen && DATA.daysBetween(seen.date, day) < 14 && `<li><i class="c4">${ic("play")}</i><span><b>모니터 영상이 올라왔어요</b><small>${dayName(seen.date)}</small></span><a href="${esc(seen.video)}" target="_blank" rel="noopener noreferrer" aria-label="모니터 영상 보기">보기</a></li>`,
@@ -166,10 +166,12 @@
   function retreat() {
     const t = camp();
     if (!t) return '<div class="msg">수련회 콘티가 아직 없습니다<small>인도자가 수련회 콘티 폴더에 문서를 올리면 여기에 보입니다.</small></div>';
-    const days = [...new Set(t.services.map((s) => s.date))], others = v.retreats.filter((x) => x !== t).reverse(), n = (s) => s.items.filter((x) => x.title).length;
+    const others = v.retreats.filter((x) => x !== t).reverse(), rest = others.length ? `<section class="pg"><h2>다른 수련회</h2><ul class="mt">${others.map((x) => `<li><a href="#retreat/${x.start}"><span><b>${esc(x.name)}</b><small>${x.services.length ? `${x.start.slice(0, 4)}년 ${span(x)}` : "콘티 준비 중"}</small></span>${ic("r")}</a></li>`).join("")}</ul></section>` : "";
+    if (!t.services.length) return `<div class="msg">수련회 콘티는 아직 준비 중입니다<small>예배와 곡이 정해지면 여기에 보입니다.</small></div><button class="cta" data-plan>${ic("cal")}수련회 연습 일정 보기</button>${rest}`;
+    const days = [...new Set(t.services.map((s) => s.date))], n = (s) => s.items.filter((x) => x.title).length;
     const open = days.includes(campDay) ? campDay : t.next?.date || days[0];
     const list = allSongs ? campSongs(t) : `<ul class="mt">${t.services.map((s, i) => (s.date !== open ? "" : `<li><a href="#retreat/${t.start}/${i}" ${n(s) ? "" : 'aria-disabled="true"'}${s === t.next ? ' class="next"' : ""}><span>${s === t.next ? "<i>다음 예배</i>" : ""}<b>${esc(s.name)}</b><small>${[s.time, s.leader && "인도 " + s.leader].filter(Boolean).map(esc).join(", ")}</small></span><span class="n">${n(s) ? `${n(s)}<small>곡</small>` : "<small>준비 중</small>"}</span>${ic("r")}</a></li>`)).join("")}</ul>`;
-    return `<div class="chips" role="group" aria-label="날짜 고르기">${days.map((d) => `<button data-day="${d}" aria-pressed="${!allSongs && d === open}">${dayLabel(d)}<small>${+d.slice(5, 7)}/${+d.slice(8)}</small></button>`).join("")}<button data-day="all" aria-pressed="${allSongs}">전체 곡</button></div>${list}${others.length ? `<section class="pg"><h2>다른 수련회</h2><ul class="mt">${others.map((x) => `<li><a href="#retreat/${x.start}"><span><b>${esc(x.name)}</b><small>${x.start.slice(0, 4)}년 ${span(x)}</small></span>${ic("r")}</a></li>`).join("")}</ul></section>` : ""}`;
+    return `<div class="chips" role="group" aria-label="날짜 고르기">${days.map((d) => `<button data-day="${d}" aria-pressed="${!allSongs && d === open}">${dayLabel(d)}<small>${+d.slice(5, 7)}/${+d.slice(8)}</small></button>`).join("")}<button data-day="all" aria-pressed="${allSongs}">전체 곡</button></div>${list}${rest}`;
   }
   const dayLabel = (d) => (DATA.weekday(d) === "일" ? "주일" : DATA.weekday(d));
   const span = (t) => (t.start === t.end ? korean(t.start) : `${korean(t.start)} - ${t.start.slice(5, 7) === t.end.slice(5, 7) ? +t.end.slice(8) + "일" : korean(t.end)}`);
@@ -190,7 +192,7 @@
 
   const PAGES = { home, week, library, past, retreat };
   // 처음 열면 홈, 수련회 기간에는 수련회가 먼저 보입니다
-  const page = () => { const p = location.hash.slice(1).split("/")[0]; return PAGES[p] ? p : v?.retreat && v.retreat.start <= day && day <= v.retreat.end ? "retreat" : "home"; };
+  const page = () => { const p = location.hash.slice(1).split("/")[0]; return PAGES[p] ? p : v?.retreat?.services.length && v.retreat.start <= day && day <= v.retreat.end ? "retreat" : "home"; };
   // 아래 메뉴: 고른 탭으로 옮깁니다. 처음 열 때는 움직이지 않습니다
   function moveNav(p) {
     const nav = $(".nav"), tabs = [...nav.querySelectorAll("a")], i = tabs.findIndex((a) => a.hash === "#" + p), was = tabs.findIndex((a) => a.getAttribute("aria-current"));
@@ -209,7 +211,8 @@
     } else if (t) {
       const left = DATA.daysBetween(day, t.start);
       title = t.name;
-      sub = `${span(t)}, ${left > 0 ? left + "일 뒤" : day <= t.end ? "진행 중" : "지난 수련회"}`;
+      const go = t.practices.filter((x) => x.date >= day);
+      sub = !t.services.length ? (go.length ? `연습 ${go.length}번 남음, 다음 연습 ${near(go[0].date)}` : "콘티 준비 중") : `${span(t)}, ${left > 0 ? left + "일 뒤" : day <= t.end ? "진행 중" : "지난 수련회"}`;
       list = t.playlist;
     } else if ((p === "week" || old) && w) {
       const left = DATA.daysBetween(day, w.date), time = DATA.service(w.date)?.time;
@@ -220,7 +223,7 @@
     $("#title").textContent = title; $("#sub").textContent = sub;
     const a = $("#list");
     a.hidden = !list; a.href = list || "#"; a.innerHTML = `${ic("play")}${t ? "수련회" : esc(title)} 찬양 플리`;
-    $("#when").hidden = !v || !((p === "week" && w) || (t && !old && t.practices.length)); $("#when").innerHTML = `${ic("cal")}연습 일정`;
+    $("#when").hidden = !v || !((p === "week" && w) || (t && !old && t.services.length && t.practices.length)); $("#when").innerHTML = `${ic("cal")}연습 일정`;
     document.title = title === CONFIG.teamName ? title : `${title} | ${CONFIG.teamName}`;
     main.innerHTML = v ? (old ? `<a class="back" href="${t ? "#retreat/" + t.start : "#past"}">${ic("l")}${t ? esc(t.name) : "지난 예배"}</a>${week()}` : PAGES[p]()) : `<div class="msg">셋리스트를 불러오지 못했습니다<small>${esc(error)}</small><button id="retry">다시 불러오기</button></div>`;
     const note = $("#notice");
@@ -256,7 +259,7 @@
   function openPlan() {
     const t = page() === "retreat" && camp(), left = t && t.practices.filter((x) => x.date >= day), plans = t ? (left.length ? left : t.practices) : v.practices;
     $("#plan").innerHTML = `<div class="th"><h2 id="pt" tabindex="-1" autofocus>${t ? "수련회 " : ""}연습 일정</h2><button class="ic" data-close aria-label="닫기">${ic("x")}</button></div>
-      ${plans.length ? `<ul>${plans.map((x) => `<li><h3>${dayName(x.date)}<small>${near(x.date)}</small></h3><dl><dt>시간</dt><dd>${esc(x.time || NONE)}</dd>${x.what ? "" : `<dt>장소</dt><dd>${esc(x.place || NONE)}</dd>`}</dl>${x.what?.length ? `<ul class="wh">${x.what.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}</li>`).join("")}</ul>` : '<p class="msg">예정된 연습이 없습니다</p>'}`;
+      ${plans.length ? `<ul>${plans.map((x) => `<li><h3>${dayName(x.date)}<small>${!t && x.camp ? "수련회 연습, " : ""}${near(x.date)}</small></h3><dl><dt>시간</dt><dd>${esc(x.time || NONE)}</dd>${x.what ? "" : `<dt>장소</dt><dd>${esc(x.place || NONE)}</dd>`}</dl>${x.what?.length ? `<ul class="wh">${x.what.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}</li>`).join("")}</ul>` : '<p class="msg">예정된 연습이 없습니다</p>'}`;
     $("#plan").showModal();
   }
   $("#plan").addEventListener("close", () => { draw(); ($("[data-plan]") || $("#when")).focus({ preventScroll: true }); });

@@ -127,12 +127,24 @@
       const links = String(r["유튜브"] || "").split(/\s+/).map(youtube).filter(Boolean);
       s.items.push({ ...lib, key, form: parseForm(r["송폼"]), memo, order, row, youtube: links[0] || lib.youtube, more: links.slice(1), pdf: parsePdf(r["악보 PDF"]).pdf || (key === lib.key ? lib.pdf : null) });
     });
-    for (const r of read(raw.retreatPractice)) if (all.has(norm(r["수련회"])) && toDate(r["날짜"])) all.get(norm(r["수련회"])).practices.push({ date: toDate(r["날짜"]), time: norm(r["시간"]), what: String(r["내용"] || "").split(/\r?\n/).map(norm).filter(Boolean) });
+    for (const r of read(raw.retreatPractice)) {
+      const name = norm(r["수련회"]);
+      if (!name || !toDate(r["날짜"])) continue;
+      if (!all.has(name)) all.set(name, { name, services: [], practices: [], playlist: "" }); // 콘티보다 연습 일정이 먼저 나온 수련회
+      all.get(name).practices.push({ date: toDate(r["날짜"]), time: norm(r["시간"]), what: String(r["내용"] || "").split(/\r?\n/).map(norm).filter(Boolean) });
+    }
     for (const t of all.values()) {
       for (const s of t.services) s.items.sort((a, b) => (a.order === b.order ? a.row - b.row : a.order - b.order));
       t.practices.sort((a, b) => a.date.localeCompare(b.date));
-      const days = t.services.map((s) => s.date).sort();
+      const days = (t.services.length ? t.services : t.practices.slice(-1)).map((s) => s.date).sort(); // 콘티가 없으면 마지막 연습 날
       t.start = days[0]; t.end = days[days.length - 1];
+    }
+    // 나중에 올라온 콘티의 수련회 이름이 조금 다르면(동계, 겨울) 마지막 연습 뒤 2주 안에 시작하는 수련회의 연습으로 봅니다
+    for (const t of all.values()) {
+      const real = !t.services.length && [...all.values()].find((x) => x.services.length && x.start >= t.end && daysBetween(t.end, x.start) <= 14);
+      if (!real) continue;
+      if (!real.practices.length) real.practices = t.practices;
+      all.delete(t.name);
     }
     return [...all.values()].sort((a, b) => a.start.localeCompare(b.start));
   }
@@ -166,7 +178,7 @@
     for (const t of data.retreats) for (const s of t.services) if (s.date <= now) for (const i of s.items) if (i.title && s.date > (last.get(i.title) || "")) last.set(i.title, s.date);
     // 수련회: 다가오는 것이나 지금 하는 것을 먼저, 없으면 가장 최근 것
     const list = data.retreats.map((t) => ({ ...t, next: t.services.find((s) => s.date > now || (s.date === now && endOf(s) > clock)) || null })), retreat = list.find((t) => t.end >= now) || list[list.length - 1] || null;
-    return { retreat, retreats: list, week: data.sets.find((s) => s.date >= now && s.items.some((i) => i.title)) || null, past, practices: data.practices.filter((x) => x.date >= now), notices: data.notices.filter((x) => !x.until || x.until >= now), songs: data.songs.map((s) => ({ ...s, last: last.get(s.title) || "" })) };
+    return { retreat, retreats: list, week: data.sets.find((s) => s.date >= now && s.items.some((i) => i.title)) || null, past, practices: [...data.practices, ...data.retreats.flatMap((t) => t.practices.map((x) => ({ ...x, camp: true })))].filter((x) => x.date >= now).sort((a, b) => a.date.localeCompare(b.date)), notices: data.notices.filter((x) => !x.until || x.until >= now), songs: data.songs.map((s) => ({ ...s, last: last.get(s.title) || "" })) };
   }
 
   const service = (date) => (CONFIG.services || []).filter((s) => s.day === weekday(date) && (s.from || "") <= date).sort((a, b) => (a.from || "").localeCompare(b.from || "")).pop();
