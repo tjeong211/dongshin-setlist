@@ -18,7 +18,7 @@ const RETREAT_TABS = {
   "수련회 예배": [["날짜", 110], ["수련회", 200], ["예배", 120], ["시간", 110], ["인도자", 110], ["악보 PDF", 260], ["찬양 플리", 260], ["드럼", 110], ["피아노", 110], ["세컨", 110], ["일렉", 110], ["베이스", 110], ["보컬", 320]],
   "수련회 연습": [["날짜", 110], ["수련회", 200], ["시간", 220], ["내용", 400]],
 };
-const VERSION = "19"; // 스크립트 번호. 실행 로그 첫 줄에 나옵니다
+const VERSION = "20"; // 스크립트 번호. 실행 로그 첫 줄에 나옵니다
 const BEGAN = Date.now(); // 한 번에 6분까지만 실행되므로, 오래 걸리는 일은 다음 번으로 넘깁니다
 const PAGE_URL = "https://tjeong211.github.io/dongshin-setlist/"; // 알림을 누르면 열리는 주소
 const VIDEO_CHANNEL = "UCx1dpXxe_tQwFRy8ueDP5KA"; // 매주 "[주일 찬양] 12/20/2026" 영상이 올라오는 유튜브 채널(@dongshinyam)
@@ -471,12 +471,12 @@ function parseSetlist(text) {
   let lines = String(text).normalize("NFC").split(/\r\n|[\n\r\v]/).map(norm);
   const plan = { leader: "", members: [], items: [] };
 
-  // 멤버: "122726Member" 아래의 "드럼: 이름"
-  const m = lines.findIndex((l) => /\d{6}\s*(member|멤버)/i.test(l) || /^\P{L}*(members?|멤버)\P{L}*$/iu.test(l));
+  // 멤버: "122726Member"나 "Member List" 아래의 "드럼: 이름"
+  const m = lines.findIndex((l) => /\d{6}\s*(member|멤버)/i.test(l) || /^\P{L}*(members?|멤버)(\s*(list|명단|리스트))?\P{L}*$/iu.test(l));
   if (m >= 0) {
     let end = m + 1;
     while (end < lines.length && !lines[end]) end++;
-    for (let x; (x = (lines[end] || "").match(/^([^::]{1,12}?)\s*[::]\s*(.*)$/)); end++) plan.members.push([x[1], x[2]]);
+    for (let x; (x = (lines[end] || "").match(/^([^::]{1,12}?)\s*[::]\s*(.*)$/)); end++) if (/^인도자?$/.test(x[1])) plan.leader = x[2]; else plan.members.push([x[1], x[2]]);
     lines = [...lines.slice(0, m), "", ...lines.slice(end)];
   }
   lines = lines.filter((l) => { const x = l.match(/^인도자?\s*[::]\s*(.*)$/); if (x) plan.leader = plan.leader || x[1]; return !x; });
